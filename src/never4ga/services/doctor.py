@@ -56,8 +56,8 @@ from never4ga.domain.identity import ConceptId
 from never4ga.domain.relations import CLOSES, NON_CORROBORATING, SUPERSEDED_BY
 from never4ga.domain.scope import WorkspaceMapping
 from never4ga.domain.vendoring import Drift
-from never4ga.errors import IdentityError
-from never4ga.indexing import resolve_link, scan_links
+from never4ga.errors import IdentityError, VaultPathError
+from never4ga.indexing import document_names, names_a_file, resolve_link, scan_links
 from never4ga.layout import (
     AGENT_CONTEXT_NAME,
     CHILD_WORKSPACE_DIRECTORY,
@@ -239,6 +239,7 @@ class Doctor:
         findings.extend(self._check_schema(concepts))
         findings.extend(self._check_index(concepts))
         findings.extend(self._check_folder_links(concepts))
+        findings.extend(self._check_file_links(concepts))
         findings.extend(self._check_connections(concepts))
         findings.extend(self._check_skills())
         findings.extend(self._check_closed_plans(concepts))
@@ -632,6 +633,70 @@ class Doctor:
                     )
                 )
         return findings
+
+    def _check_file_links(self, concepts: Sequence[StoredDocument]) -> list[Finding]:
+        """A link to a file that is not a concept, and is not there.
+
+        A PDF or HTML page under `Assets/` (core/01 section 12) has no identity,
+        so the index does not record a link to one. Whether it exists is asked
+        of the filesystem here, at the moment of diagnosis, so a file added
+        after indexing is found without reindexing. A target that a document
+        answers to is the index's to judge, and is left alone.
+
+        A bare `[[name.pdf]]` is resolved the way Obsidian resolves it: by file
+        name, anywhere in the vault, ignoring case. The walk for that happens
+        only when such a link is written.
+        """
+        findings: list[Finding] = []
+        concept_paths = {concept.path for concept in concepts}
+        concept_names: set[str] | None = None
+        file_names: set[str] | None = None
+        for concept in concepts:
+            for link in scan_links(concept.body):
+                if link.is_external or not names_a_file(link.target):
+                    continue
+                if link.is_wikilink and "/" not in link.target:
+                    if concept_names is None:
+                        concept_names = {
+                            name.casefold() for each in concepts for name in document_names(each)
+                        }
+                    if file_names is None:
+                        file_names = {path.name.casefold() for path in self._files.iter_paths()}
+                    name = link.target.casefold()
+                    if name in concept_names or name in file_names:
+                        continue
+                    message = f"no document or file is named {link.target!r}"
+                else:
+                    target = (
+                        _vault_path(link.target)
+                        if link.is_wikilink
+                        else resolve_link(concept.path, link.target)
+                    )
+                    if target is None or self._is_file_or_concept(target, concept_paths):
+                        continue
+                    message = f"{target} does not exist"
+                findings.append(
+                    Finding(
+                        "broken_link",
+                        message,
+                        Severity.WARNING,
+                        concept.path,
+                        "fix the link, or put the file where it points",
+                        concept.concept_id,
+                    )
+                )
+        return findings
+
+    def _is_file_or_concept(self, target: VaultPath, concept_paths: set[VaultPath]) -> bool:
+        """Whether a link written to this path finds something.
+
+        A wikilink with a path omits `.md`, so `[[notes/v1.2]]` may mean the
+        document `notes/v1.2.md`; that one is the index's to judge.
+        """
+        if self._files.exists(target) and not self._files.is_directory(target):
+            return True
+        with_suffix = VaultPath((*target.segments[:-1], f"{target.name}.md"))
+        return with_suffix in concept_paths
 
     def _check_workspace_manifests(self) -> list[Finding]:
         """A workspace directory that carries no `workspace.md` (section 21).
@@ -2118,3 +2183,14 @@ def _occurred(document: StoredDocument) -> str:
 def _title_of(document: StoredDocument) -> str:
     title = document.frontmatter.get("title")
     return title if isinstance(title, str) else str(document.path)
+
+
+def _vault_path(target: str) -> VaultPath | None:
+    """An Obsidian absolute-in-vault path, or ``None`` if it is not a valid one."""
+    segments = tuple(part for part in target.split("/") if part not in ("", "."))
+    if not segments or ".." in segments:
+        return None
+    try:
+        return VaultPath(segments)
+    except VaultPathError:
+        return None

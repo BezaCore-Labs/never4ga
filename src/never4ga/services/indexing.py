@@ -40,6 +40,7 @@ from never4ga.domain.identity import ConceptId
 from never4ga.domain.relations import LINK_RELATION, PARENT_RELATION
 from never4ga.errors import IdentityError
 from never4ga.indexing.chunks import build_chunks
+from never4ga.indexing.markdown import names_a_file
 from never4ga.indexing.projection import (
     DocumentProjection,
     ProjectionIssue,
@@ -861,8 +862,15 @@ def _link_records(
     recording it would report every navigation link in a spec-conforming vault
     as broken. A link to the *directory* is skipped for the same reason.
 
+    A link to a file of another kind -- a PDF or HTML page under `Assets/`
+    (core/01 section 12) -- is skipped for the same reason, once no concept
+    answers to it: a file that is not a concept has no identity either. Such a
+    file can appear or vanish without any document changing, so a record made
+    here would go stale; `doctor` asks the filesystem when it runs instead.
+
     The links between concepts are what this graph is for. Whether a reserved
-    index exists is a separate question, and `doctor` asks it separately.
+    index or an attachment exists is a separate question, and `doctor` asks it
+    separately.
     """
     records: list[LinkRecord] = []
     for link in projection.links:
@@ -870,24 +878,24 @@ def _link_records(
             continue
         if link.target_path is not None and link.target_path.name == RESERVED_INDEX:
             continue
+        record: LinkRecord | None = None
         if link.target_path is not None:
-            records.append(
-                LinkRecord(
-                    source=projection.record.concept_id,
-                    target_path=link.target_path,
-                    target_id=identities.get(link.target_path),
-                    anchor=link.anchor,
-                )
+            record = LinkRecord(
+                source=projection.record.concept_id,
+                target_path=link.target_path,
+                target_id=identities.get(link.target_path),
+                anchor=link.anchor,
             )
         elif link.target_name:
-            records.append(
-                LinkRecord(
-                    source=projection.record.concept_id,
-                    target_name=link.target_name,
-                    target_id=_by_name(link.target_name, names, projection, issues),
-                    anchor=link.anchor,
-                )
+            record = LinkRecord(
+                source=projection.record.concept_id,
+                target_name=link.target_name,
+                target_id=_by_name(link.target_name, names, projection, issues),
+                anchor=link.anchor,
             )
+        if record is None or (record.is_broken and names_a_file(link.raw_target)):
+            continue
+        records.append(record)
     return records
 
 
