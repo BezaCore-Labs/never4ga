@@ -1335,6 +1335,14 @@ Anything else marked `[reference <id>]` is a pointer, not a body. Fetch one with
 
 **Do not run startup a second time to read the pack** -- not with `--json`, not to see it again. Every startup opens a new session, and the second one is a stray: empty, never wrapped, and in the way of the ones that are real. If you need more, `never4ga concept get` fetches a document and `never4ga context focus` retrieves inside the session you already have.
 
+## Say what doctor found here
+
+The pack carries `vault_health.findings` and a `finding` line for each open doctor finding inside this workspace, errors first, when there are any. `vault_health.elsewhere` counts the rest of the vault. **Tell the user about them at the start of the session**, in a line or two each, before other work: a finding nobody is shown warns nobody, and the pack is the one place they reach a session that can act on them.
+
+Fix one only when the fix is cheap, plainly correct and inside the task you were given, and say that you did. Otherwise leave it and say so. A finding that looks wrong is the user's to judge, not yours to dismiss. `never4ga doctor` gives the whole finding with its repair hint, and the fix is made in the vault, never by editing what doctor reads to quiet it.
+
+If the pack says `doctor findings unavailable`, say that too: nothing has diagnosed this vault yet, which is not the same as a healthy one.
+
 ## Surface the Inbox, and stop there
 
 The pack carries `inbox.pending` and `inbox.items` when captures are waiting. **Show them at the start of the session, before other work — and file nothing.**
@@ -1412,7 +1420,7 @@ never4ga workspace resolve --path "$PWD"
 never4ga workspace map <workspace-id> --repo "$PWD"
 ```
 """,
-        version="0.14.0",
+        version="0.15.0",
     ),
     "never4ga-context": _skill(
         "never4ga-context",

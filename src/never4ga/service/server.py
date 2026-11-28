@@ -38,6 +38,7 @@ from never4ga.composition import (
     work_write_service,
     workspace_service,
 )
+from never4ga.context.findings_signals import FindingsSignalProvider
 from never4ga.context.inbox_signals import InboxSignalProvider
 from never4ga.context.session_signals import SessionSignalProvider
 from never4ga.errors import Never4gaError
@@ -180,6 +181,7 @@ class LocalService:
             # needs one vault's stores, and a session is per request.
             session_signal_providers=lambda session: (
                 InboxSignalProvider(session.files),
+                FindingsSignalProvider(session.findings),
                 SessionSignalProvider(
                     FileSessionStore(PlatformPaths.resolve().sessions_database(session.vault_id))
                 ),
