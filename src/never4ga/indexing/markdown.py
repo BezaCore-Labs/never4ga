@@ -40,6 +40,7 @@ __all__ = [
     "Heading",
     "MarkdownLink",
     "Section",
+    "names_a_file",
     "scan_headings",
     "scan_links",
     "scan_sections",
@@ -241,6 +242,17 @@ def scan_sections(body: str) -> tuple[Section, ...]:
     return tuple(sections)
 
 
+def names_a_file(target: str) -> bool:
+    """Whether a link target ends in an extension other than ``.md``.
+
+    Such a target addresses a file of another kind -- a PDF or an HTML page in
+    an `Assets/` folder (core/01 section 12) -- rather than a concept. A dot is
+    not proof: ``[[Python 3.14]]`` may be a document's alias, so whoever
+    resolves the link tries the document first.
+    """
+    return _ASSET.search(target) is not None
+
+
 def scan_links(body: str) -> tuple[MarkdownLink, ...]:
     """Every inline and reference-style link outside code.
 
@@ -283,7 +295,7 @@ def _wikilink(match: re.Match[str], line: int) -> MarkdownLink | None:
     target, _, display = body.partition("|")
     target, _, anchor = target.partition("#")
     target = target.strip()
-    if match.group("embed") and _ASSET.search(target):
+    if match.group("embed") and names_a_file(target):
         return None
     if not target and not anchor.strip():
         return None

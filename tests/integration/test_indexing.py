@@ -414,6 +414,118 @@ class TestMaintenanceFindings:
         assert initialized("index", "--status", as_json=True).json["unresolved_relations"]
 
 
+def _broken_link_messages(run: Run) -> list[str]:
+    findings = run("doctor", as_json=True).json["findings"]
+    return [finding["message"] for finding in findings if finding["code"] == "broken_link"]
+
+
+class TestLinksToAttachments:
+    """A link to a file that is not a concept (core/01 section 12).
+
+    Binary and supporting files live in the nearest owner's `Assets/`, and no
+    such file has an identity to resolve to. Whether one exists is a question
+    for the filesystem, asked when `doctor` runs, as for a folder link.
+    """
+
+    @pytest.fixture
+    def assets(self, vault: Path) -> Path:
+        directory = vault / "30_Knowledge" / "Assets"
+        directory.mkdir(parents=True, exist_ok=True)
+        return directory
+
+    def test_a_link_to_an_existing_file_is_not_broken(
+        self, initialized: Run, vault: Path, assets: Path
+    ) -> None:
+        (assets / "study-guide.pdf").write_bytes(b"%PDF-1.7\n")
+        (assets / "sign-in.html").write_text("<p>sign in</p>\n")
+        note(
+            vault,
+            "thing",
+            "# One\nsee [the guide](../Assets/study-guide.pdf) and "
+            "[the screen](../Assets/sign-in.html#form)",
+        )
+        initialized("index")
+        assert initialized("index", "--status", as_json=True).json["broken_links"] == []
+        assert _broken_link_messages(initialized) == []
+
+    def test_a_link_to_a_missing_file_is_broken(
+        self, initialized: Run, vault: Path, assets: Path
+    ) -> None:
+        note(vault, "thing", "# One\nsee [the guide](../Assets/study-guide.pdf)")
+        initialized("index")
+        assert _broken_link_messages(initialized) == [
+            "30_Knowledge/Assets/study-guide.pdf does not exist"
+        ]
+
+    def test_a_file_added_after_indexing_is_found_without_reindexing(
+        self, initialized: Run, vault: Path, assets: Path
+    ) -> None:
+        note(vault, "thing", "# One\nsee [the guide](../Assets/study-guide.pdf)")
+        initialized("index")
+        (assets / "study-guide.pdf").write_bytes(b"%PDF-1.7\n")
+        assert _broken_link_messages(initialized) == []
+
+    def test_a_markdown_file_that_is_not_a_concept_is_still_broken(
+        self, initialized: Run, vault: Path
+    ) -> None:
+        # It exists, but a link to Markdown is a link to a concept, and this
+        # file has no identity for the index to resolve it to.
+        (vault / "30_Knowledge" / "Notes" / "loose.md").write_text("# Loose\nno frontmatter\n")
+        note(vault, "thing", "# One\nsee [loose](loose.md)")
+        initialized("index")
+        (link,) = initialized("index", "--status", as_json=True).json["broken_links"]
+        assert link["target"] == "30_Knowledge/Notes/loose.md"
+
+    def test_a_wikilink_names_a_file_anywhere_in_the_vault(
+        self, initialized: Run, vault: Path, assets: Path
+    ) -> None:
+        (assets / "study-guide.pdf").write_bytes(b"%PDF-1.7\n")
+        note(vault, "thing", "# One\nsee [[study-guide.pdf]] and [[Study-Guide.PDF|the guide]]")
+        initialized("index")
+        assert initialized("index", "--status", as_json=True).json["broken_links"] == []
+        assert _broken_link_messages(initialized) == []
+
+    def test_a_wikilink_naming_no_file_is_broken(self, initialized: Run, vault: Path) -> None:
+        note(vault, "thing", "# One\nsee [[study-guide.pdf]]")
+        initialized("index")
+        assert _broken_link_messages(initialized) == [
+            "no document or file is named 'study-guide.pdf'"
+        ]
+
+    def test_a_wikilink_with_a_path_to_a_file(
+        self, initialized: Run, vault: Path, assets: Path
+    ) -> None:
+        (assets / "study-guide.pdf").write_bytes(b"%PDF-1.7\n")
+        note(
+            vault,
+            "thing",
+            "# One\nsee [[30_Knowledge/Assets/study-guide.pdf]] "
+            "and [[30_Knowledge/Assets/gone.pdf]]",
+        )
+        initialized("index")
+        assert _broken_link_messages(initialized) == ["30_Knowledge/Assets/gone.pdf does not exist"]
+
+    def test_an_embedded_file_is_not_broken(
+        self, initialized: Run, vault: Path, assets: Path
+    ) -> None:
+        (assets / "study-guide.pdf").write_bytes(b"%PDF-1.7\n")
+        note(vault, "thing", "# One\n![[study-guide.pdf]]")
+        initialized("index")
+        assert initialized("index", "--status", as_json=True).json["broken_links"] == []
+        assert _broken_link_messages(initialized) == []
+
+    def test_a_name_with_a_dot_still_resolves_to_its_concept(
+        self, initialized: Run, vault: Path
+    ) -> None:
+        # A dot in a name is not a file extension when a document answers to it.
+        note(vault, "python", "# Python\nthe language", aliases="['Python 3.14']")
+        note(vault, "thing", "# One\nsee [[Python 3.14]] and [[python-3.14-notes/release]]")
+        initialized("index")
+        (link,) = initialized("index", "--status", as_json=True).json["broken_links"]
+        assert link["target"] == "python-3.14-notes/release.md"
+        assert _broken_link_messages(initialized) == ["python-3.14-notes/release.md does not exist"]
+
+
 class TestOtherPeoplesVaults:
     """Syntax Never4gA reads but never writes (`core/02` §31).
 
