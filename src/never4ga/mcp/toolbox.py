@@ -52,6 +52,7 @@ from never4ga.composition import (
 )
 from never4ga.config import retired_settings
 from never4ga.context.budget import deep_budget, startup_budget
+from never4ga.context.findings_signals import FindingsSignalProvider
 from never4ga.context.inbox_signals import InboxSignalProvider
 from never4ga.context.session_signals import SessionSignalProvider
 from never4ga.domain.context import ContextDepth, ContextRequest, terms_from_task
@@ -548,6 +549,7 @@ class Toolbox:
                     # The same Inbox signal the CLI shows; the parity tests
                     # hold the three assemblies to one answer.
                     InboxSignalProvider(self._files),
+                    FindingsSignalProvider(indexes.findings),
                     SessionSignalProvider(sessions),
                     work_signal_provider(
                         documents=self._documents,

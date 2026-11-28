@@ -87,8 +87,11 @@ Required standards
 Recommended Skills
 PM provider mapping
 Important stale/conflict warnings
+Open doctor findings in this workspace
 Small current-work summary
 ```
+
+The agent tells the user about any open doctor findings the pack lists (`core/07` Stage F, Vault health). It fixes one only when the fix is cheap, plainly correct and inside the task it was given, and otherwise leaves it and says so.
 
 Not the whole vault.
 

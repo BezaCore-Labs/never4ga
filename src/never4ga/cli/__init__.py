@@ -75,6 +75,7 @@ from never4ga.config import (
     retired_settings,
 )
 from never4ga.context.budget import deep_budget, startup_budget
+from never4ga.context.findings_signals import FindingsSignalProvider
 from never4ga.context.inbox_signals import InboxSignalProvider
 from never4ga.context.session_signals import SessionSignalProvider
 from never4ga.domain.context import (
@@ -1531,6 +1532,9 @@ def _local_context(
                 # The unprocessed Inbox pile, counted and listed so the
                 # session that starts is the session that files it.
                 InboxSignalProvider(context.files),
+                # The open doctor findings inside this workspace, from the
+                # ledger diagnosis keeps (core/07 Stage F, Vault health).
+                FindingsSignalProvider(indexes.findings),
                 # What another client did here recently, from sessions
                 # that have not been wrapped into a log yet.
                 *(() if sessions is None else (SessionSignalProvider(sessions),)),
@@ -1615,9 +1619,8 @@ def _context_summary(payload: dict[str, Any]) -> str:
         # `.get` because an older service answers without the field.
         if item["is_reference"] and item.get("description"):
             lines.append(f"             {item['description']}")
-    lines.extend(
-        f"  signal     {signal['kind']} = {signal['value']}" for signal in payload["signals"]
-    )
+    for signal in payload["signals"]:
+        lines.extend(_signal_lines(signal))
     # A focused pack holds only what retrieval found, so an empty one means
     # nothing matched. Said here because a bare "items: 0" reads as "the vault
     # has nothing about this" and can hide a query-parsing defect. Deep is not
@@ -1651,6 +1654,23 @@ def _reading_mark(item: dict[str, Any]) -> str:
     if item["is_reference"] and item["id"]:
         return _reference_mark(item)
     return ""
+
+
+def _signal_lines(signal: dict[str, Any]) -> list[str]:
+    """One signal as text. The open findings get a line each, so they are read.
+
+    The JSON carries the same values; this only lays them out (core/07 Stage F,
+    Vault health).
+    """
+    if signal["kind"] == "vault_health.items":
+        return [
+            f"  finding    [{item['severity']}] {item['rule']}  {item['path']}: "
+            f"{item['message']}  (since {item['detected']})"
+            for item in signal["value"]
+        ]
+    if signal["kind"] == "vault_health.unavailable":
+        return ["  [W] doctor findings unavailable: this vault has no findings ledger yet"]
+    return [f"  signal     {signal['kind']} = {signal['value']}"]
 
 
 def _required_reading_lines(payload: dict[str, Any]) -> list[str]:

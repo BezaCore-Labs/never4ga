@@ -229,6 +229,20 @@ relationships
 
 Use provider API responses rather than asking an LLM to infer ticket state.
 
+### Vault health
+
+**Amended 2026-11-28 by ADR-0053.** A startup pack carries the open maintenance findings that concern the workspace it resolved to, so the session working there sees them. A finding nobody is shown warns nobody.
+
+The source is the findings ledger (`details/data-indexing-maintenance.md` §20), which the service's periodic diagnosis keeps current (§22). Startup reads the ledger and never runs a diagnosis of its own.
+
+- A finding belongs to the workspace when its path is inside the workspace's directory and outside its child workspaces' `Workspaces/` folder. Errors come before warnings, and the newest before the oldest within each. At most 10 are listed, and the count says how many there are in all.
+- Each listed finding gives its rule, severity, path relative to the workspace, message and the date it was first detected. A value longer than a signal allows is shortened, and `never4ga doctor` gives the whole finding with its repair hint.
+- Open findings elsewhere in the vault, including those with no path, are one count with no detail.
+- With no ledger to read, the pack says the findings are unavailable rather than saying nothing, because silence would read as a healthy vault.
+- A workspace with no open findings, in a vault that has a ledger, adds nothing to the pack.
+
+Findings are reported, never repaired, at startup as everywhere (`core/02` §32).
+
 ### Future sources
 
 ```text
