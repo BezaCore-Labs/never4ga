@@ -47,6 +47,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path, PurePath
 from typing import Final
+from urllib.parse import unquote
 
 from never4ga.context.budget import REQUIRED_READING_CEILING
 from never4ga.context.required import StandardFacts, excepted_targets, required_standards
@@ -57,7 +58,13 @@ from never4ga.domain.relations import CLOSES, NON_CORROBORATING, SUPERSEDED_BY
 from never4ga.domain.scope import WorkspaceMapping
 from never4ga.domain.vendoring import Drift
 from never4ga.errors import IdentityError, VaultPathError
-from never4ga.indexing import document_names, names_a_file, resolve_link, scan_links
+from never4ga.indexing import (
+    document_names,
+    names_a_file,
+    resolve_link,
+    scan_embeds,
+    scan_links,
+)
 from never4ga.layout import (
     AGENT_CONTEXT_NAME,
     CHILD_WORKSPACE_DIRECTORY,
@@ -646,13 +653,18 @@ class Doctor:
         A bare `[[name.pdf]]` is resolved the way Obsidian resolves it: by file
         name, anywhere in the vault, ignoring case. The walk for that happens
         only when such a link is written.
+
+        Embedded files, images and `![[file.ext]]`, are checked the same way
+        (details/data-indexing-maintenance.md section 21). A Markdown
+        destination cannot hold a space, so it is percent-decoded before it is
+        looked for.
         """
         findings: list[Finding] = []
         concept_paths = {concept.path for concept in concepts}
         concept_names: set[str] | None = None
         file_names: set[str] | None = None
         for concept in concepts:
-            for link in scan_links(concept.body):
+            for link in (*scan_links(concept.body), *scan_embeds(concept.body)):
                 if link.is_external or not names_a_file(link.target):
                     continue
                 if link.is_wikilink and "/" not in link.target:
@@ -670,7 +682,7 @@ class Doctor:
                     target = (
                         _vault_path(link.target)
                         if link.is_wikilink
-                        else resolve_link(concept.path, link.target)
+                        else resolve_link(concept.path, unquote(link.target))
                     )
                     if target is None or self._is_file_or_concept(target, concept_paths):
                         continue
