@@ -514,6 +514,56 @@ class TestLinksToAttachments:
         assert initialized("index", "--status", as_json=True).json["broken_links"] == []
         assert _broken_link_messages(initialized) == []
 
+    def test_a_missing_embedded_file_is_broken(self, initialized: Run, vault: Path) -> None:
+        note(vault, "thing", "# One\n![[study-guide.pdf]]")
+        initialized("index")
+        assert _broken_link_messages(initialized) == [
+            "no document or file is named 'study-guide.pdf'"
+        ]
+
+    def test_an_image_that_exists_is_not_broken(
+        self, initialized: Run, vault: Path, assets: Path
+    ) -> None:
+        (assets / "diagram.png").write_bytes(b"\x89PNG\r\n")
+        note(
+            vault,
+            "thing",
+            "# One\n![the diagram](../Assets/diagram.png)\n![[diagram.png|300]]\n"
+            "![[30_Knowledge/Assets/diagram.png]]",
+        )
+        initialized("index")
+        assert _broken_link_messages(initialized) == []
+
+    def test_a_missing_image_is_broken_and_never_indexed(
+        self, initialized: Run, vault: Path, assets: Path
+    ) -> None:
+        note(vault, "thing", "# One\n![the diagram](../Assets/diagram.png)")
+        initialized("index")
+        assert initialized("index", "--status", as_json=True).json["broken_links"] == []
+        assert _broken_link_messages(initialized) == [
+            "30_Knowledge/Assets/diagram.png does not exist"
+        ]
+
+    def test_an_external_image_is_not_checked(self, initialized: Run, vault: Path) -> None:
+        note(vault, "thing", "# One\n![x](https://example.test/diagram.png)")
+        initialized("index")
+        assert _broken_link_messages(initialized) == []
+
+    def test_a_percent_encoded_destination_finds_its_file(
+        self, initialized: Run, vault: Path, assets: Path
+    ) -> None:
+        # A Markdown destination cannot hold a space, so editors write `%20`.
+        (assets / "study guide.pdf").write_bytes(b"%PDF-1.7\n")
+        (assets / "the diagram.png").write_bytes(b"\x89PNG\r\n")
+        note(
+            vault,
+            "thing",
+            "# One\nsee [the guide](../Assets/study%20guide.pdf)\n"
+            "![x](../Assets/the%20diagram.png)",
+        )
+        initialized("index")
+        assert _broken_link_messages(initialized) == []
+
     def test_a_name_with_a_dot_still_resolves_to_its_concept(
         self, initialized: Run, vault: Path
     ) -> None:

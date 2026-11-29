@@ -79,6 +79,11 @@ _INLINE_LINK: Final = re.compile(
     r"(?<!!)\[(?P<text>[^\]\n]*)\]\((?P<destination>[^()\s]*)(?:\s+[\"'][^\"']*[\"'])?\)"
 )
 
+#: ``![alt](target "optional title")``: an image, or any embedded file.
+_IMAGE: Final = re.compile(
+    r"!\[(?P<text>[^\]\n]*)\]\((?P<destination>[^()\s]*)(?:\s+[\"'][^\"']*[\"'])?\)"
+)
+
 #: ``[text][label]`` and the collapsed ``[label][]``.
 _REFERENCE_LINK: Final = re.compile(r"(?<!!)\[(?P<text>[^\]\n]*)\]\[(?P<label>[^\]\n]*)\]")
 
@@ -281,6 +286,39 @@ def scan_links(body: str) -> tuple[MarkdownLink, ...]:
             if destination is not None:
                 links.append(_link(text, destination, number))
     return tuple(links)
+
+
+def scan_embeds(body: str) -> tuple[MarkdownLink, ...]:
+    """Every embedded file outside code: images and ``![[file.ext]]``.
+
+    These are what :func:`scan_links` leaves out. An embedded file has no
+    identity, so the index never records one, and `doctor` asks the filesystem
+    whether it is there (details/data-indexing-maintenance.md section 21). An
+    embedded *note* is a link, and is not repeated here. A wikilink embed drops
+    its display size (``![[diagram.png|300]]``) and keeps a page anchor
+    (``#page=3``).
+    """
+    embeds: list[MarkdownLink] = []
+    for number, line in _uncoded_lines(body):
+        masked = _CODE_SPAN.sub(lambda match: " " * len(match.group(0)), line)
+        for match in _WIKILINK.finditer(masked):
+            target, _, _ = match.group("body").partition("|")
+            target, _, anchor = target.partition("#")
+            target = target.strip()
+            if match.group("embed") and names_a_file(target):
+                embeds.append(
+                    MarkdownLink(
+                        text=target,
+                        target=target,
+                        anchor=anchor.strip() or None,
+                        line=number,
+                        is_wikilink=True,
+                    )
+                )
+        masked = _WIKILINK.sub(lambda match: " " * len(match.group(0)), masked)
+        for match in _IMAGE.finditer(masked):
+            embeds.append(_link(match.group("text"), match.group("destination"), number))
+    return tuple(embeds)
 
 
 def _wikilink(match: re.Match[str], line: int) -> MarkdownLink | None:

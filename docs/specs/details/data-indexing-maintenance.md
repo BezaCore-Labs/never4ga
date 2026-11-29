@@ -548,6 +548,7 @@ Initial rules should detect:
 - invalid schema;
 - duplicate UUID;
 - broken Markdown link;
+- a link to a file that is not a concept (an attachment under `Assets/`, `core/01` §12), or an embedded file, whose file does not exist, reported as a broken link;
 - broken typed relation;
 - path/type mismatch;
 - stale document;
@@ -562,6 +563,8 @@ Initial rules should detect:
 - stale adapter deployment;
 - unmapped external repo;
 - unavailable configured PM connection.
+
+**Amended 2026-11-28.** A link to a file that is not a concept, and an embedded file (an image, or `![[file.ext]]`), is resolved against the filesystem when the check runs, never through the index. A bare `[[name.ext]]` resolves by file name anywhere in the vault.
 
 ---
 

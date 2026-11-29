@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pytest
 
-from never4ga.indexing.markdown import scan_headings, scan_links, scan_sections
+from never4ga.indexing.markdown import scan_embeds, scan_headings, scan_links, scan_sections
 
 
 class TestHeadings:
@@ -306,3 +306,46 @@ class TestLinks:
 
     def test_several_links_on_one_line(self) -> None:
         assert len(scan_links("[a](a.md) and [b](b.md)\n")) == 2
+
+
+class TestEmbeds:
+    """Embedded files: images and `![[file.ext]]`, which `scan_links` leaves out.
+
+    An embedded file has no identity, so the index never records one; `doctor`
+    asks the filesystem whether it is there (`core/02` section 21).
+    """
+
+    def test_an_image_is_an_embed(self) -> None:
+        (embed,) = scan_embeds("![a diagram](../Assets/diagram.png)\n")
+        assert (embed.target, embed.text, embed.is_wikilink) == (
+            "../Assets/diagram.png",
+            "a diagram",
+            False,
+        )
+
+    def test_an_image_title_is_not_part_of_the_target(self) -> None:
+        (embed,) = scan_embeds('![x](diagram.png "The diagram")\n')
+        assert embed.target == "diagram.png"
+
+    def test_a_file_wikilink_embed_drops_its_size(self) -> None:
+        (embed,) = scan_embeds("![[diagram.png|300]]\n")
+        assert (embed.target, embed.is_wikilink) == ("diagram.png", True)
+
+    def test_a_page_anchor_is_separated(self) -> None:
+        (embed,) = scan_embeds("![[guide.pdf#page=3]]\n")
+        assert (embed.target, embed.anchor) == ("guide.pdf", "page=3")
+
+    def test_an_embedded_note_is_a_link_not_an_embed(self) -> None:
+        assert scan_embeds("![[Other Note]]\n") == ()
+        assert scan_embeds("![[Other Note.md]]\n") == ()
+
+    def test_an_external_image_is_marked_external(self) -> None:
+        (embed,) = scan_embeds("![x](https://example.test/a.png)\n")
+        assert embed.is_external
+
+    def test_an_embed_in_code_is_not_an_embed(self) -> None:
+        assert scan_embeds("```\n![x](a.png)\n```\nand `![[b.pdf]]`\n") == ()
+
+    def test_lines_are_counted(self) -> None:
+        (embed,) = scan_embeds("# One\n\n![[b.pdf]]\n")
+        assert embed.line == 3
