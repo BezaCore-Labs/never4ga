@@ -23,11 +23,12 @@ from never4ga.domain.document import VaultPath
 from never4ga.schema import Severity
 from never4ga.services import ContentService, VaultInitializer
 from never4ga.services.doctor import Doctor, Finding
-from never4ga.services.repository_pointers import (
-    AGENT_FILENAMES,
-    POINTER_MARKER,
-    subordinate_body,
-)
+from never4ga.services.repository_pointers import AGENT_FILENAMES, POINTER_MARKER
+
+
+def a_pointer(name: str) -> str:
+    """A generated pointer by this name, as any version of sync may have left it."""
+    return f"{POINTER_MARKER}\n\n# {name}\n\nRead [AGENTS.md](AGENTS.md).\n"
 
 
 def fixed_clock() -> datetime:
@@ -131,7 +132,7 @@ class TestAGeneratedAgentPointer:
 
     @pytest.mark.parametrize("name", AGENT_FILENAMES)
     def test_a_generated_pointer_at_the_root_is_not_reported(self, vault: Path, name: str) -> None:
-        write(vault, name, subordinate_body(name))
+        write(vault, name, a_pointer(name))
 
         assert untracked_findings(vault) == {}
 
@@ -141,7 +142,7 @@ class TestAGeneratedAgentPointer:
         assert untracked_findings(vault) == {}
 
     def test_a_generated_pointer_below_the_root_is_not_reported(self, vault: Path) -> None:
-        write(vault, "10_Workspaces/Example/AGENTS.md", subordinate_body("AGENTS.md"))
+        write(vault, "10_Workspaces/Example/AGENTS.md", a_pointer("AGENTS.md"))
 
         assert untracked_findings(vault) == {}
 
@@ -156,6 +157,6 @@ class TestAGeneratedAgentPointer:
         assert "CLAUDE.md" in untracked_findings(vault)
 
     def test_the_marker_does_not_excuse_another_name(self, vault: Path) -> None:
-        write(vault, "30_Knowledge/Notes/copied.md", subordinate_body("AGENTS.md"))
+        write(vault, "30_Knowledge/Notes/copied.md", a_pointer("AGENTS.md"))
 
         assert "30_Knowledge/Notes/copied.md" in untracked_findings(vault)

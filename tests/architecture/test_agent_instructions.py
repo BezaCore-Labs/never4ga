@@ -6,8 +6,9 @@ workspace's `Context/project-state.md`, and the `DEFERRED` tuple of
 `test_milestone_boundary.py`. This guards against a pointer being deleted and the
 fact written back in its place, where it would go stale.
 
-`CLAUDE.md` is exactly an import of `AGENTS.md`, for Claude Code versions that do
-not read `AGENTS.md` themselves. Anything more would be a second contract.
+There is no `CLAUDE.md` or `GEMINI.md`. Every supported client reads `AGENTS.md`
+natively, and a `CLAUDE.md` beside it would stop Claude Code doing so
+(`details/agent-instruction-layering.md` section 3.2).
 
 It is a repository test rather than a `doctor` rule because which pointers a
 repository owes its readers is this repository's policy, not something the
@@ -58,5 +59,9 @@ def test_the_agent_files_exist() -> None:
         assert (ROOT / filename).is_file(), f"{filename} is required reading and is gone"
 
 
-def test_claude_md_only_imports_the_contract() -> None:
-    assert (ROOT / "CLAUDE.md").read_text(encoding="utf-8").strip() == "@AGENTS.md"
+@pytest.mark.parametrize("filename", ["CLAUDE.md", ".claude/CLAUDE.md", "GEMINI.md"])
+def test_no_client_specific_instruction_file_is_tracked(filename: str) -> None:
+    assert not (ROOT / filename).exists(), (
+        f"{filename} sits beside AGENTS.md. AGENTS.md is the one contract, and every "
+        "supported client reads it natively."
+    )

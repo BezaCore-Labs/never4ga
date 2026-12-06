@@ -352,7 +352,7 @@ Never4gA MUST NOT generate redundant repo-specific instruction files merely so e
 
 **Amended 2026-08-30 by ADR-0025.** The rule above is unchanged and the material listed above still belongs to the repository. What changed is the *filename* it is written under.
 
-In a mapped repository, `AGENTS.md`, `CLAUDE.md`, `GEMINI.md` and every client-specific equivalent hold a **generated pointer** and are **gitignored**. The repository's own instructions — test commands, layout, style, build, security constraints, review policy — stay committed under names that are not agent instruction files: `README.md`, `CONTRIBUTING.md`, `docs/`.
+In a mapped repository, `AGENTS.md` holds a **generated pointer**, and it, `CLAUDE.md`, `GEMINI.md` and every client-specific equivalent are **gitignored**. **Amended 2026-12-06 by ADR-0054:** no file is generated under a client-specific name, because every supported client reads `AGENTS.md` natively and a `CLAUDE.md` would switch Claude Code's native read off. The repository's own instructions — test commands, layout, style, build, security constraints, review policy — stay committed under names that are not agent instruction files: `README.md`, `CONTRIBUTING.md`, `docs/`.
 
 This does not move repository content into the vault. A repository still describes itself, in tracked files, and a clone made by someone who has never run Never4gA can still be read and its tests still run.
 

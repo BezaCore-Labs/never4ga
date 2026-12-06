@@ -89,14 +89,13 @@ class ClientDescriptor:
     #: (details/agent-instruction-layering.md section 3). Recorded for the
     #: managed-block half of sync; not used to place Skills.
     global_rules_path: str | None = None
-    #: The filename this client reads *inside a repository*, when it is not
-    #: `AGENTS.md`. A generated pointer goes at each of these so the name is
-    #: occupied and the client cannot generate its own file there
-    #: (details/agent-instruction-layering.md section 5.1).
+    #: The filename this client reads *inside a repository*, when it does not
+    #: read `AGENTS.md`. Recorded as data about the client; Never4gA writes
+    #: nothing under it, because `AGENTS.md` is the only file it writes into a
+    #: repository (details/agent-instruction-layering.md section 5.1).
     #:
-    #: ``None`` means the client reads `AGENTS.md` natively and needs no file
-    #: of its own -- Codex does -- which is the best outcome, because the file
-    #: Never4gA does not write is the one that cannot be wrong.
+    #: ``None`` means the client reads `AGENTS.md` natively, as every shipped
+    #: client does.
     repository_rules_path: str | None = None
     #: How this client is told about an MCP server, as arguments to
     #: :attr:`detect_command`. Every client measured so far owns an `mcp add`

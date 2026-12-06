@@ -93,6 +93,9 @@ class FakeRepositoryLocator:
     def write_text(self, repository_root: PurePath, relative: str, content: str) -> None:
         self._files.setdefault(repository_root, {})[relative] = content
 
+    def remove(self, repository_root: PurePath, relative: str) -> None:
+        self._files.get(repository_root, {}).pop(relative, None)
+
     # -- test affordances -------------------------------------------------
 
     def put_raw_marker(self, repository_root: PurePath, text: str) -> None:

@@ -2598,7 +2598,7 @@ def _sync_summary(
 
 
 def _pointer_kind(plan: PointerPlan) -> str:
-    return "write" if plan.writes else str(plan.action).removeprefix("skip_")
+    return str(plan.action).removeprefix("skip_")
 
 
 def _adapters_doctor(context: _Context, arguments: argparse.Namespace) -> int:

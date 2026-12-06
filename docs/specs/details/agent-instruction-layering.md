@@ -14,7 +14,7 @@ sources:
 ---
 # Never4gA Agent Instruction Layering v0.1
 
-**Status:** Normative — governed by ADR-0011 (accepted 2026-08-23) and ADR-0025 (accepted 2026-08-30), which replaced §2 and reshaped §§5, 6, 8, 9 and 10.
+**Status:** Normative — governed by ADR-0011 (accepted 2026-08-23) ADR-0025 (accepted 2026-08-30), which replaced §2 and reshaped §§5, 6, 8, 9 and 10, and ADR-0054 (accepted 2026-12-06), which made `AGENTS.md` the only file Never4gA generates and reshaped §§2, 3, 5, 6, 7, 9 and 10.
 **Purpose:** Decide where each kind of agent instruction lives, how it reaches a session, and which one wins when two disagree.
 **Depends on:** `core/04` §§3–14, `core/02` §12, `core/03` §32, [`details/SECURITY_CONFIGURATION.md`](security-configuration.md) §7
 
@@ -40,13 +40,13 @@ There is now one question, and it is asked about a **file**, not a line:
 
 | | Home | Committed? |
 |---|---|---|
-| **An agent instruction file** — `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, and every client-specific equivalent | generated pointer on disk, content in the vault | **no** — gitignored |
+| **An agent instruction file** — `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, and every client-specific equivalent | a generated `AGENTS.md` pointer on disk and no file under any other name; content in the vault | **no** — all gitignored |
 | **Repository documentation** — test commands, code layout, layering rules, build steps, review policy | `README.md`, `CONTRIBUTING.md`, `docs/` | yes |
 | **A rule about how the user works** — path naming, remote topology, attribution, decision process | vault, `50_System/Standards/` or a workspace Standard | no |
 
 `core/04` §10's content is untouched by this. What moved is not the material but the **filename**: an agent-addressed name in a repository now holds a generated pointer and nothing else, so there is no file in which a writer can misclassify a line. A repository still describes itself, still does so in tracked files, and a stranger who clones it without Never4gA can still run its tests.
 
-**The pointer occupies the name on purpose.** A file at `CLAUDE.md` is what prevents `claude /init` writing one there. See §5.
+**One file, read natively.** Since ADR-0054 the pointer is written at `AGENTS.md` alone, which every supported client reads natively. A `CLAUDE.md`, `.claude/CLAUDE.md` or `CLAUDE.local.md` would switch Claude Code's native reading of `AGENTS.md` off, so none is written, and one that appears is reported. See §5.
 
 **One class of repository is excepted** — one whose agent contract is part of what it ships. See §8.
 
@@ -63,7 +63,7 @@ cwd = ~/Projects/never4ga
         │        └─► applicable Standards ─► Context Pack
         │                                    (the personal half)
         │
-        └─► generated pointer at ./AGENTS.md, ./CLAUDE.md, …
+        └─► generated pointer at ./AGENTS.md
                  └─► names the workspace, the startup command, and the
                      repository's own tracked documentation (core/04 §11)
 ```
@@ -72,7 +72,7 @@ Two entry points, and ADR-0025 changed which one is ordinary.
 
 The **global managed block** is one small block per tool per machine, written by `never4ga adapters sync` into the client's own global instruction file (`core/04` §7, §8). It carries two things: invoke `never4ga-startup` when available, and treat a repository's `AGENTS.md` as authoritative. It covers every repository the user will ever open, including ones Never4gA has never seen, and it remains the floor.
 
-The **repo-side pointer** is now written into every *mapped* repository rather than offered as an exception, under ADR-0025 part 2. It is generated, gitignored and carries no content of its own. Since ADR-0025 it does three jobs rather than one: it makes arrival mechanical (§3.2), it names the repository's own tracked documentation so §11's guidance report survives a session that never calls startup, and it occupies the filename so a client cannot generate into it (§5).
+The **repo-side pointer** is now written into every *mapped* repository rather than offered as an exception, under ADR-0025 part 2. It is generated, gitignored and carries no content of its own. It does two jobs: it makes arrival mechanical (§3.2), and it names the repository's own tracked documentation so §11's guidance report survives a session that never calls startup. ADR-0025 gave it a third, occupying client-specific filenames so a client could not generate into them, and ADR-0054 withdrew it (§5).
 
 **An unmapped repository still requires no Never4gA-written file**, which is what keeps §10 and §12 satisfied and what `core/04` §12's "the user is never required to put Never4gA metadata in every Git repository" means after ADR-0025.
 
@@ -103,6 +103,8 @@ The block is the floor and covers every repository the user will ever open. **Th
 
 A client that reads `AGENTS.md` **natively** still needs no block — Codex does — but it does not follow that it needs no pointer. Before ADR-0025 the pointer's only job was mechanical arrival, so a native reader made it redundant. It now also carries §11's guidance report and occupies the filename, and neither of those is done by native reading. Adapter sync should still prefer the highest rung a client supports for *delivery*; the pointer is written regardless.
 
+**Amended 2026-12-06 by ADR-0054.** Every supported client now reads `AGENTS.md` natively: Claude Code from v2.1.277, Codex, and Antigravity CLI, which combines it with any `GEMINI.md`. Native reading is the mechanical path, so the pointer is written at `AGENTS.md` and no client is pointed at it by a file of its own. Claude Code reads `AGENTS.md` natively only when no `CLAUDE.md`, `.claude/CLAUDE.md` or `CLAUDE.local.md` sits in the working directory or above it, unless the user sets its *Project instructions* option to `claude-md-and-agents-md`. A file pointing at `AGENTS.md` under one of those names therefore switches off the read it was meant to bring about.
+
 ---
 
 # 4. Precedence
@@ -130,25 +132,31 @@ Most instructions never collide. §10's domain split means a repository's test c
 
 **Reshaped 2026-08-30 by ADR-0025 part 3.** This section used to describe how to *handle* a file a tool wrote. Most of the time there is now no such file, because the name is taken.
 
-## 5.1 Prevention, where prevention actually works
+**Reshaped again 2026-12-06 by ADR-0054.** Names are no longer taken. A file a tool writes is detected and contained rather than prevented.
 
-ADR-0011 part 1 ranks prevention lowest of the three integrity layers and calls it demonstrably bypassable. That judgement is about content — a permission rule or a hook trying to stop a capable agent editing a file it can reach.
+## 5.1 Detection, not occupation
 
-Occupying a filename is a different mechanism and it holds, because it is the filesystem declining to put a second file at one path rather than a model choosing to comply. A generated pointer at `CLAUDE.md` means `claude /init` has nowhere to write. This is the one place in the design where prevention is the primary control rather than defence in depth.
+**Rewritten 2026-12-06 by ADR-0054.** ADR-0025 part 3 occupied client-specific filenames with thin pointers, so that `claude /init` had nowhere to write. Once Claude Code read `AGENTS.md` natively, that occupation became the reason it did not: a `CLAUDE.md` in the working directory or above it switches the native read off. Never4gA therefore writes no file under a client-specific name.
 
-It is not absolute, and the limit should be stated rather than found: a client that *overwrites* an existing instruction file rather than declining to create one defeats it. That case falls back to detection — §7's byte-equality check reports the pointer as modified.
+What stands in its place:
+
+- **Detection.** `doctor` reports a `CLAUDE.md`, `.claude/CLAUDE.md`, `CLAUDE.local.md` or `GEMINI.md` in a mapped repository's root, generated or hand-written (§7).
+- **Containment.** The `.gitignore` block still names `CLAUDE.md` and `GEMINI.md`, so a file a tool writes under either name is never published (ADR-0025 part 1).
+- **The user's own option.** Claude Code's *Project instructions* option, set to `claude-md-and-agents-md` in the user's own settings, loads `AGENTS.md` beside any `CLAUDE.md`, so a stray one cannot switch it off. It is user configuration: Never4gA documents it and never writes it (`core/09`).
 
 ## 5.2 When one exists anyway
 
 A file a tool wrote is a discovered extension of class `rule` (`core/09` §3), and follows the ordinary lifecycle: **discover → register → optionally adopt** (`core/09` §§12–13). It is never adopted implicitly.
 
-This still happens in three cases: an unmapped repository, a repository last synced before a client existed, and a client that overwrites. Default behaviour is **report, do not write**:
+This happens whenever a client's own generator runs, as `claude /init` does, and in any unmapped repository. Default behaviour is **report, do not write**:
 
 1. startup and `adapters doctor` notice an instruction file Never4gA does not manage;
 2. they report it as unmanaged and subordinate;
 3. nothing is modified.
 
-If the user adopts it, `adapters sync` replaces it with a managed pointer under every constraint in §6, recording origin, review date and hash per `core/09` §13. An unmanaged file is never overwritten (`core/04` §25.1, §26.1).
+If the file is `AGENTS.md` and the user adopts it, `adapters sync` replaces it with a managed pointer under every constraint in §6, recording origin, review date and hash per `core/09` §13. An unmanaged file is never overwritten (`core/04` §25.1, §26.1). A file under a client-specific name is never adopted: there is no pointer to replace it with, and removing a hand-written file is the user's act.
+
+**A generated `CLAUDE.md` or `GEMINI.md` left by an earlier version** carries the pointer marker, so it is Never4gA's own. `adapters sync --repositories` removes it under §6, shown first in the dry run (ADR-0054).
 
 ## 5.3 A tracked agent file is itself a finding
 
@@ -170,6 +178,8 @@ Permitted only under ADR-0011 part 2. **ADR-0025 made this the normal path rathe
 Dry-run is required ([`details/API_CLI_MCP_CONTRACT.md`](api-cli-mcp-contract.md) §10), and the operation is
 idempotent (§11).
 
+**A removal is a write.** The conditions govern `adapters sync` removing a generated `CLAUDE.md` or `GEMINI.md` exactly as they govern writing a pointer (ADR-0054). Only a file whose first line is the pointer marker is ever removed.
+
 **Condition 2 is the one carrying the weight now.** *The user invoked the command — never on discovery, never on a timer* is the whole of what stops a routine write becoming an ambient one across every mapped repository. It must not be relaxed because the write has become ordinary.
 
 **`.gitignore` is a second file.** ADR-0025 part 1 requires an ignore rule alongside the pointer, and `.gitignore` is a repository-owned file that Never4gA did not author. It receives a delimited managed block under condition 5, exactly like any other existing file, and is never rewritten wholesale.
@@ -184,7 +194,7 @@ Extending `core/04` §45 and `core/09` §20 to instruction surfaces:
 global managed block present and matching its expected content
 managed repo pointer matches its regenerated form, byte for byte
 repository has AGENTS.md
-repository has a tool-specific instruction file alongside AGENTS.md   → report
+CLAUDE.md, .claude/CLAUDE.md, CLAUDE.local.md or GEMINI.md beside AGENTS.md → report (ADR-0054)
 an instruction file appeared that Never4gA does not manage            → report
 a managed file was edited locally                                     → report, never silently restore
 a committed agent instruction file in a repository not excepted by §8 → report (ADR-0025 §5.3)
@@ -219,7 +229,8 @@ Stated so they are not discovered later as surprises.
 - **A clone gets no agent instruction file.** Added by ADR-0025. Outside the §8 excepted class, the pointer is gitignored, so someone who clones the repository receives none of it. This is the accepted cost of the design, and what limits it is ADR-0025 part 4: the repository's own documentation stays tracked, so a clone can still be read and its tests still run. `core/04` §44's "repo-native instructions still apply" is narrower than it was — it now means `README.md`, `CONTRIBUTING.md` and `docs/`, not an agent file.
 - **Nothing reaches a session that never invokes startup.** `core/04` §44 accepts this and requires graceful degradation: repository documentation still applies, and no ordinary work is blocked.
 - **The global path depends on model compliance** (§3.1). The mechanical path exists for cases where that is not good enough.
-- **Prevention is bypassable, with one exception.** Per-tool permission rules and hooks are defence in depth, never the guarantee. Occupying a filename is the exception (§5.1), and it fails against a client that overwrites rather than declines.
+- **Prevention is bypassable.** Per-tool permission rules and hooks are defence in depth, never the guarantee. Occupying a filename was the one exception until ADR-0054 withdrew it (§5.1): a client's generator can now write its own file, and detection is what notices.
+- **Native reading has stated limits.** Added by ADR-0054. Claude Code reads `AGENTS.md` natively from v2.1.277 only, not in sessions on Amazon Bedrock or with telemetry disabled before v2.1.281, and not where its built-in AGENTS.md plugin is turned off. A subdirectory's `AGENTS.md` loads only when a file there is read, folders added with `--add-dir` do not load theirs, and `InstructionsLoaded` hooks do not fire for it. Those sessions fall back to the global managed block (§3.1).
 - **Hashing proves files unchanged, not consistent** (§7).
 - **Cross-tool parity is measured for four clients, for one capability.** `core/04` §48's requirement holds for Claude Code, Codex, Antigravity CLI and Antigravity 2.0 on substantive work. Only global instruction delivery was measured; Skill deployment paths were not. **Antigravity IDE is a separate product and is out of scope for v0.1** (the maintainer, 2026-09-01, work item 944): it is not installed here, a client path is measured rather than reasoned out (`core/04` §9), and [`tool-adapter-matrix.md`](tool-adapter-matrix.md) now says so where it used to leave the surface merely unmeasured.
 - **A GUI surface has no scriptable entry point.** Its acceptance test can only be a manual check or a filesystem assertion, never end-to-end behaviour.
@@ -252,9 +263,9 @@ A repository containing both an authored `AGENTS.md` and a generated tool-specif
 
 After `adapters sync` in a mapped repository not excepted by §8, `git status` is clean and `git ls-files` names no agent instruction file. This is the test that would have caught the 2026-08-29 leak.
 
-### Occupation
+### Retirement
 
-In a mapped repository holding a generated pointer, a client's own instruction generator produces no new file. Where it overwrites instead, `adapters doctor` reports the pointer as modified.
+**Replaced 2026-12-06 by ADR-0054**, which retired the *Occupation* test. In a mapped repository holding a `CLAUDE.md` or `GEMINI.md` that Never4gA generated, `adapters sync --repositories` removes it and writes nothing under any client-specific name. A hand-written file by either name is left in place. Afterwards, `doctor` reports any `CLAUDE.md`, `.claude/CLAUDE.md`, `CLAUDE.local.md` or `GEMINI.md` that appears beside `AGENTS.md`.
 
 ### Detection
 

@@ -1,6 +1,6 @@
 # Working on Never4gA
 
-This file is the contract for anyone changing this repository, person or AI agent. `CLAUDE.md` imports it, so Claude Code reads the same thing.
+This file is the contract for anyone changing this repository, person or AI agent. Claude Code, Codex and Antigravity read it natively; there is no `CLAUDE.md` or `GEMINI.md`, because a `CLAUDE.md` beside this file would stop Claude Code reading it.
 
 Never4gA is a local knowledge and context system: a Markdown vault is the canonical store, and context is assembled from it mechanically, before any model is involved. This repository is the product. It is public.
 

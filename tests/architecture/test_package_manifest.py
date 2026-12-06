@@ -38,7 +38,6 @@ TRACKED_TREES: Final = ("bootstrap",)
 #: because the licence grant is the one document no change may slip past.
 TRACKED_ROOT_FILES: Final = (
     "AGENTS.md",
-    "CLAUDE.md",
     "LICENSE",
     "README.md",
 )

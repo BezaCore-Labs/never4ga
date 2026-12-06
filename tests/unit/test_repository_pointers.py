@@ -66,7 +66,10 @@ def a_client(client_id: str, repository_rules_path: str | None) -> ClientDescrip
     )
 
 
-CLIENTS = (a_client("claude_code", "CLAUDE.md"), a_client("codex_cli", None))
+CLIENTS = (a_client("claude_code", None), a_client("codex_cli", None))
+
+#: The pointers earlier versions wrote beside `AGENTS.md`, and sync now removes.
+RETIRED = ("CLAUDE.md", "GEMINI.md")
 
 
 @pytest.fixture
@@ -138,31 +141,107 @@ class TestWhatGetsWritten:
         s.apply(s.plan())
         assert "CONTRIBUTING.md" not in body(locator, "AGENTS.md")
 
-    def test_a_client_specific_name_is_occupied(self, locator: FakeRepositoryLocator) -> None:
-        # `details/agent-instruction-layering.md` section 5.1: occupying the
-        # name is what stops `claude /init` writing here.
-        s = sync(locator)
-        s.apply(s.plan())
-        assert written(locator, "CLAUDE.md") is not None
-
-    def test_the_subordinate_file_carries_no_instruction_of_its_own(
+    def test_agents_md_is_the_only_instruction_file_written(
         self, locator: FakeRepositoryLocator
     ) -> None:
-        # Two instruction files with content can contradict each other.
+        # `details/agent-instruction-layering.md` section 5.1: every supported
+        # client reads `AGENTS.md` natively, and a `CLAUDE.md` beside it would
+        # switch Claude Code's native read off.
         s = sync(locator)
         s.apply(s.plan())
-        found = body(locator, "CLAUDE.md")
-        assert "AGENTS.md" in found
-        assert DOCUMENTED_STARTUP_COMMAND not in found
+        for name in RETIRED:
+            assert written(locator, name) is None
+        assert {p.relative for p in sync(locator).plan()} == {"AGENTS.md", ".gitignore"}
 
-    def test_a_client_that_reads_agents_md_natively_gets_no_file(
+    def test_a_client_that_names_a_file_of_its_own_still_gets_none(
         self, locator: FakeRepositoryLocator
     ) -> None:
-        # Codex. The file Never4gA does not write is the one that cannot be wrong.
-        s = sync(locator, clients=(a_client("codex_cli", None),))
+        # A descriptor may still record a repository file its client reads.
+        # Never4gA writes nothing under it: one file per repository.
+        s = sync(locator, clients=(a_client("claude_code", "CLAUDE.md"),))
         s.apply(s.plan())
         assert written(locator, "CLAUDE.md") is None
         assert written(locator, "AGENTS.md") is not None
+
+
+class TestRetiredPointers:
+    """`details/agent-instruction-layering.md` sections 5.2 and 6: a `CLAUDE.md`
+    or `GEMINI.md` an earlier version generated is removed, as a write, and a
+    hand-written one is left where it is."""
+
+    @staticmethod
+    def a_generated(name: str) -> str:
+        return f"{POINTER_MARKER}\n\n# {name}\n\nRead [AGENTS.md](AGENTS.md).\n"
+
+    @pytest.mark.parametrize("name", RETIRED)
+    def test_a_generated_one_is_removed(self, locator: FakeRepositoryLocator, name: str) -> None:
+        locator.put_file(REPO, name, self.a_generated(name))
+        s = sync(locator)
+        s.apply(s.plan())
+        assert written(locator, name) is None
+        assert not locator.exists(REPO, name)
+
+    def test_the_plan_says_it_will_remove_it(self, locator: FakeRepositoryLocator) -> None:
+        locator.put_file(REPO, "CLAUDE.md", self.a_generated("CLAUDE.md"))
+        plans = {p.relative: p for p in sync(locator).plan()}
+        assert plans["CLAUDE.md"].action is PointerAction.REMOVE
+        assert plans["CLAUDE.md"].reason
+
+    def test_a_removal_is_a_write(self, locator: FakeRepositoryLocator) -> None:
+        # Section 6: a removal is held behind the same explicit request as a
+        # write, which is what `writes` gates.
+        locator.put_file(REPO, "CLAUDE.md", self.a_generated("CLAUDE.md"))
+        plans = {p.relative: p for p in sync(locator).plan()}
+        assert plans["CLAUDE.md"].writes
+
+    def test_planning_alone_removes_nothing(self, locator: FakeRepositoryLocator) -> None:
+        locator.put_file(REPO, "CLAUDE.md", self.a_generated("CLAUDE.md"))
+        sync(locator).plan()
+        assert written(locator, "CLAUDE.md") is not None
+
+    def test_once_removed_the_next_plan_is_a_noop(self, locator: FakeRepositoryLocator) -> None:
+        for name in RETIRED:
+            locator.put_file(REPO, name, self.a_generated(name))
+        s = sync(locator)
+        s.apply(s.plan())
+        assert {p.action for p in sync(locator).plan()} == {PointerAction.NOOP}
+
+    def test_a_hand_written_one_is_left_in_place(self, locator: FakeRepositoryLocator) -> None:
+        # `core/04` section 25.1: never remove what somebody else wrote.
+        locator.put_file(REPO, "CLAUDE.md", "# Claude's own\n")
+        s = sync(locator)
+        s.apply(s.plan())
+        assert written(locator, "CLAUDE.md") == "# Claude's own\n"
+
+    def test_and_the_plan_says_so(self, locator: FakeRepositoryLocator) -> None:
+        locator.put_file(REPO, "CLAUDE.md", "# Claude's own\n")
+        plans = {p.relative: p for p in sync(locator).plan()}
+        assert plans["CLAUDE.md"].action is PointerAction.SKIP_UNMANAGED
+        assert not plans["CLAUDE.md"].writes
+
+    def test_adopting_does_not_reach_it(self, locator: FakeRepositoryLocator) -> None:
+        # Adoption replaces a file with a pointer, and there is no pointer for
+        # a client-specific name. Removing a hand-written file is the user's act.
+        locator.put_file(REPO, "CLAUDE.md", "# Claude's own\n")
+        registry = InMemoryExtensionRegistry()
+        s = RepositoryPointerSync(locator, (a_mapping(),), CLIENTS, adopt=True, registry=registry)
+        s.apply(s.plan())
+        assert written(locator, "CLAUDE.md") == "# Claude's own\n"
+        assert registry.get(f"pointer:{REPO}/CLAUDE.md") is None
+
+    def test_an_excepted_repository_is_not_touched(self, locator: FakeRepositoryLocator) -> None:
+        locator.put_file(REPO, "CLAUDE.md", self.a_generated("CLAUDE.md"))
+        s = sync(locator, a_mapping(ships_agent_contract=True))
+        s.apply(s.plan())
+        assert written(locator, "CLAUDE.md") is not None
+
+    def test_the_retired_names_stay_ignored(self, locator: FakeRepositoryLocator) -> None:
+        # A file a client generates under either name is never published.
+        s = sync(locator)
+        s.apply(s.plan())
+        ignored = body(locator, ".gitignore").splitlines()
+        for name in RETIRED:
+            assert name in ignored
 
 
 class TestTheGitignoreBlock:
@@ -360,18 +439,11 @@ class TestPlanningIsNotWriting:
 
 
 class TestTheBundledClients:
-    def test_the_shipped_descriptors_name_their_repository_files(self) -> None:
-        names = {c.client_id: c.repository_rules_path for c in shipped_descriptors()}
-        assert names["claude_code"] == "CLAUDE.md"
-        assert names["antigravity_cli"] == "GEMINI.md"
-        assert names["codex_cli"] is None
-
-    def test_every_named_file_is_one_the_gitignore_block_covers(self) -> None:
-        # Otherwise sync writes a file the same sync leaves tracked, which
-        # `details/agent-instruction-layering.md` section 5.3 reports.
+    def test_every_shipped_client_reads_agents_md_natively(self) -> None:
+        # `details/tool-adapter-matrix.md`: Claude Code, Codex and Antigravity
+        # CLI all read `AGENTS.md` themselves, so none names a file of its own.
         for client in shipped_descriptors():
-            if client.repository_rules_path:
-                assert client.repository_rules_path in AGENT_FILENAMES
+            assert client.repository_rules_path is None, client.client_id
 
 
 class TestAdoption:
@@ -476,18 +548,6 @@ class TestAnAdoptionIsRecorded:
 
     def test_the_canonical_file_is_read_by_every_client(self, adopted: ExtensionRecord) -> None:
         assert set(adopted.clients) == {"claude_code", "codex_cli"}
-
-    def test_a_client_file_is_read_by_that_client(
-        self, locator: FakeRepositoryLocator, registry: InMemoryExtensionRegistry
-    ) -> None:
-        locator.put_file(REPO, "CLAUDE.md", "# Claude's own\n")
-        s = RepositoryPointerSync(
-            locator, (a_mapping(),), CLIENTS, adopt=True, registry=registry, now=lambda: self.STAMP
-        )
-        s.apply(s.plan())
-        record = registry.get(f"pointer:{REPO}/CLAUDE.md")
-        assert record is not None
-        assert set(record.clients) == {"claude_code"}
 
     def test_a_plain_write_records_nothing(
         self, locator: FakeRepositoryLocator, registry: InMemoryExtensionRegistry

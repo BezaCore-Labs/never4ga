@@ -222,3 +222,26 @@ class RepositoryLocatorContract:
     ) -> None:
         locator.write_text(repository, "AGENTS.md", "# Pointer\n")
         assert locator.exists(repository, "AGENTS.md")
+
+    def test_a_removed_file_is_gone(self, locator: RepositoryLocator, repository: PurePath) -> None:
+        # `adapters sync` removes a pointer it generated under a name it no
+        # longer writes (`details/agent-instruction-layering.md` section 5.2).
+        locator.write_text(repository, "CLAUDE.md", "# Pointer\n")
+        locator.remove(repository, "CLAUDE.md")
+        assert not locator.exists(repository, "CLAUDE.md")
+        assert locator.read_text(repository, "CLAUDE.md") is None
+
+    def test_removing_what_is_not_there_is_a_no_op(
+        self, locator: RepositoryLocator, repository: PurePath
+    ) -> None:
+        # Idempotence, as for writing: a second sync finds nothing to remove.
+        locator.remove(repository, "CLAUDE.md")
+        assert not locator.exists(repository, "CLAUDE.md")
+
+    def test_removing_one_file_leaves_its_neighbours(
+        self, locator: RepositoryLocator, repository: PurePath
+    ) -> None:
+        locator.write_text(repository, "AGENTS.md", "# Pointer\n")
+        locator.write_text(repository, "CLAUDE.md", "# Pointer\n")
+        locator.remove(repository, "CLAUDE.md")
+        assert locator.read_text(repository, "AGENTS.md") == "# Pointer\n"

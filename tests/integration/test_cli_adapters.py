@@ -145,6 +145,42 @@ class TestAdaptersDoctor:
         assert edited and edited[0]["detail"] == "locally_edited_generated_skill"
 
 
+class TestSyncRemovesARetiredPointer:
+    """`details/agent-instruction-layering.md` sections 5.2 and 6: a `CLAUDE.md`
+    an earlier version generated is removed, shown first, and only when
+    repository writes are asked for by name."""
+
+    @pytest.fixture
+    def repository(self, tmp_path: Path, run: Run) -> Path:
+        root = tmp_path / "Projects" / "thing"
+        (root / ".git").mkdir(parents=True)
+        run("init")
+        workspace = run("workspace", "create", "Thing", "--type", "project", as_json=True).json[
+            "id"
+        ]
+        run("workspace", "map", workspace, "--repo", str(root))
+        (root / "CLAUDE.md").write_text(
+            "<!-- never4ga:pointer -->\n\n# CLAUDE.md\n\nRead [AGENTS.md](AGENTS.md).\n",
+            encoding="utf-8",
+        )
+        return root
+
+    def test_the_dry_run_says_remove(self, run: Run, repository: Path) -> None:
+        result = run("adapters", "sync")
+        (line,) = [line for line in result.out.splitlines() if "/CLAUDE.md" in line]
+        assert " remove " in line
+        assert (repository / "CLAUDE.md").exists()
+
+    def test_apply_alone_leaves_it(self, run: Run, repository: Path) -> None:
+        run("adapters", "sync", "--apply")
+        assert (repository / "CLAUDE.md").exists()
+
+    def test_apply_with_repositories_removes_it(self, run: Run, repository: Path) -> None:
+        run("adapters", "sync", "--apply", "--repositories")
+        assert not (repository / "CLAUDE.md").exists()
+        assert (repository / "AGENTS.md").exists()
+
+
 class TestWorkspaceMark:
     @pytest.fixture
     def repository(self, tmp_path: Path, run: Run) -> Path:
