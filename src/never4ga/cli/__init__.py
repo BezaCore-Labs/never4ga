@@ -138,7 +138,7 @@ from never4ga.services import (
     scope_refusal,
     validate_vault,
 )
-from never4ga.services.adapters import AdapterService, AdapterSyncError
+from never4ga.services.adapters import AdapterService, AdapterSyncError, OutsideSkill
 from never4ga.services.authoring import OWNER_ACTOR, format_timestamp, utc_now
 from never4ga.services.connections import ConnectionRegistry, secret_ref_for
 from never4ga.services.dashboard import refresh as dashboard_refresh
@@ -158,6 +158,7 @@ from never4ga.services.repository_pointers import (
     RepositoryPointerSync,
 )
 from never4ga.services.sessions import SessionService
+from never4ga.services.skill_adoption import AdoptionPlan, SkillAdopter, SkillAdoptionError
 from never4ga.services.skill_authoring import SkillAuthor, SkillAuthoringError
 from never4ga.services.skill_library import SkillLibrary
 from never4ga.services.vendoring import VendoringService
@@ -2271,6 +2272,20 @@ def _short(version: str | None) -> str:
 def _skills_status(context: _Context, arguments: argparse.Namespace) -> int:
     library = SkillLibrary(context.files)
     statuses = (*library.status(), *library.template_status())
+    outside, problems = _outside_vault(context)
+    lines = [
+        f"  {s.state.value:<20} {s.name:<22} "
+        f"{_short(s.vault_version)} -> {_short(s.shipped_version)}"
+        for s in statuses
+    ]
+    if outside:
+        lines.append("outside the vault (`skills adopt <client> <name>` brings one in):")
+        lines.extend(
+            f"  {skill.client_id:<20} {skill.name:<22} "
+            + (f"plugin {skill.plugin}" if skill.plugin else str(skill.path))
+            for skill in outside
+        )
+    lines.extend(f"  could not read: {problem}" for problem in problems)
     context.reporter.emit(
         {
             "skills": [
@@ -2281,16 +2296,137 @@ def _skills_status(context: _Context, arguments: argparse.Namespace) -> int:
                     "shipped_version": s.shipped_version,
                 }
                 for s in statuses
-            ]
+            ],
+            "outside_vault": [
+                {
+                    "client": skill.client_id,
+                    "name": skill.name,
+                    "path": str(skill.path),
+                    "plugin": skill.plugin,
+                    "in_vault": skill.in_vault,
+                }
+                for skill in outside
+            ],
+            "problems": list(problems),
         },
-        "\n".join(
-            f"  {s.state.value:<20} {s.name:<22} "
-            f"{_short(s.vault_version)} -> {_short(s.shipped_version)}"
-            for s in statuses
-        )
-        or "no canonical Skills",
+        "\n".join(lines) or "no canonical Skills",
     )
     return EXIT_OK
+
+
+def _outside_vault(context: _Context) -> tuple[tuple[OutsideSkill, ...], tuple[str, ...]]:
+    """What clients have that the vault does not, or why that could not be read.
+
+    `skills status` answered without reading any client before, so a client
+    descriptor it cannot read is reported in its output rather than allowed to
+    take the rest of the answer down with it.
+    """
+    try:
+        discovery = _adapter_service(context).outside_vault()
+    except Never4gaError as error:
+        return (), (str(error),)
+    return discovery.skills, discovery.problems
+
+
+def _skills_adopt(context: _Context, arguments: argparse.Namespace) -> int:
+    """Bring a Skill one client has into the vault, so every client gets it.
+
+    Dry run by default. `core/04` section 27 makes adopting third-party
+    material a review, and the dry run is what there is to review: every file
+    that would land, the scripts named, and what would be left behind.
+    """
+    adopter = SkillAdopter(
+        _adapter_service(context),
+        context.files,
+        VendoringService(context.files, context.documents),
+        actor=context.actor,
+    )
+    try:
+        if not arguments.apply:
+            plan = adopter.plan(arguments.client, arguments.name, plugin=arguments.plugin)
+            context.reporter.emit(
+                {**_adoption_payload(plan), "applied": False},
+                _adoption_text(plan, applied=False),
+            )
+            return EXIT_OK
+        adopted = adopter.adopt(arguments.client, arguments.name, plugin=arguments.plugin)
+    except SkillAdoptionError as error:
+        context.reporter.fail(
+            StructuredError(
+                "cannot_adopt_skill",
+                str(error),
+                repair_hint="nothing was written; `skills status` lists what can be adopted",
+            )
+        )
+        return EXIT_FAILED
+    claims = [
+        f"  {'claimed' if claim.claimed else 'left':<8} {claim.client_id:<20} {claim.detail}"
+        for claim in adopted.claims
+    ]
+    context.reporter.emit(
+        {
+            **_adoption_payload(adopted.plan),
+            "applied": True,
+            "provenance": str(adopted.provenance),
+            "claims": [
+                {
+                    "client": claim.client_id,
+                    "path": str(claim.path),
+                    "claimed": claim.claimed,
+                    "detail": claim.detail,
+                }
+                for claim in adopted.claims
+            ],
+        },
+        "\n".join(
+            [
+                _adoption_text(adopted.plan, applied=True),
+                f"  provenance: {adopted.provenance}",
+                *claims,
+                "  run `never4ga adapters sync --apply` to deploy it to every client",
+            ]
+        ),
+    )
+    return EXIT_OK
+
+
+def _adoption_payload(plan: AdoptionPlan) -> dict[str, object]:
+    return {
+        "client": plan.client_id,
+        "name": plan.name,
+        "source": str(plan.source),
+        "plugin": plan.plugin,
+        "destination": str(plan.destination),
+        "files": list(plan.files),
+        "scripts": list(plan.scripts),
+        "left_behind": list(plan.left_behind),
+        "license": plan.license,
+        "author": plan.author,
+        "notes": list(plan.notes),
+    }
+
+
+def _adoption_text(plan: AdoptionPlan, *, applied: bool) -> str:
+    origin = f"the plugin {plan.plugin}" if plan.plugin else plan.client_title
+    lines = [
+        f"{'adopted' if applied else 'would adopt'} {plan.name} from {origin}",
+        f"  from:     {plan.source}",
+        f"  into:     {plan.destination}",
+        f"  files:    {', '.join(plan.files)}",
+    ]
+    if plan.scripts:
+        lines.append(f"  scripts:  {', '.join(plan.scripts)} -- read these before adopting")
+    if plan.license:
+        lines.append(f"  licence:  {plan.license}")
+    if plan.left_behind:
+        lines.append(
+            f"  left:     {', '.join(plan.left_behind)} "
+            "(hidden directories and Python caches are not copied)"
+        )
+    lines.extend(f"  note:     {note}" for note in plan.notes)
+    if not applied:
+        lines.append("  review it, then run again with --apply")
+    return "\n".join(lines)
 
 
 def _skills_provenance(context: _Context, _: argparse.Namespace) -> int:
@@ -3311,6 +3447,20 @@ def _add_index_commands(commands: Any) -> None:
         help="one sentence a client lists, saying what it does and when to use it",
     )
     new.set_defaults(handler=_skills_new)
+
+    adopt = skill_actions.add_parser(
+        "adopt",
+        help="bring a Skill one client has into the vault, so every client gets it",
+    )
+    adopt.add_argument("client", help="the client that has it, as `adapters list` names it")
+    adopt.add_argument("name", help="the Skill's directory name in that client")
+    adopt.add_argument(
+        "--plugin", help="the plugin carrying it, as `skills status` names it, for a plugin's Skill"
+    )
+    adopt.add_argument(
+        "--apply", action="store_true", help="actually adopt; without it nothing is touched"
+    )
+    adopt.set_defaults(handler=_skills_adopt)
 
     provenance = skill_actions.add_parser(
         "provenance", help="where vendored Skills and agents came from (core/02 section 21.21)"

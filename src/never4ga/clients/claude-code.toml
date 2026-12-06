@@ -10,6 +10,15 @@ workspace_skills_path = ".claude/skills"
 # omission here.
 global_agents_path = "~/.claude/agents"
 global_rules_path = "~/.claude/CLAUDE.md"
+# Installed plugins, measured against 2.1.285. The index maps each plugin, as
+# `<plugin>@<marketplace>`, to a list of installs whose `installPath` is the
+# plugin's directory, and a plugin keeps its Skills in `skills/` there. The
+# index rather than a scan, because the marketplace catalogues under
+# `~/.claude/plugins/marketplaces/` hold Skills of plugins that are offered and
+# not installed.
+plugins_index_path = "~/.claude/plugins/installed_plugins.json"
+plugins_index_key = "installPath"
+plugin_skills_path = "skills"
 detect_paths = ["~/.claude"]
 detect_command = "claude"
 deployment = "copy"

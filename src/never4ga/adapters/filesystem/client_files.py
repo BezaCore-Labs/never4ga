@@ -44,6 +44,21 @@ class FileSystemClientFileStore:
                 files[path.relative_to(root).as_posix()] = self._read(path)
         return files
 
+    def non_text_files(self, root: Path) -> tuple[str, ...]:
+        if not root.is_dir():
+            return ()
+        found: list[str] = []
+        for path in sorted(root.rglob("*")):
+            if not path.is_file():
+                continue
+            try:
+                path.read_text(encoding=_ENCODING)
+            except UnicodeDecodeError:
+                found.append(path.relative_to(root).as_posix())
+            except OSError as error:
+                raise ClientFileStoreError(f"cannot read {path}: {error}") from error
+        return tuple(found)
+
     def write_tree(self, root: Path, files: Mapping[str, str]) -> None:
         self.remove_tree(root)
         for name, content in files.items():

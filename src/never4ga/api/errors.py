@@ -60,6 +60,7 @@ from never4ga.services.adapters import AdapterSyncError
 from never4ga.services.capture import CaptureError
 from never4ga.services.creation import ConceptCreationError
 from never4ga.services.inbox import InboxError
+from never4ga.services.skill_adoption import SkillAdoptionError
 from never4ga.services.skill_authoring import SkillAuthoringError
 from never4ga.services.vendoring import ProvenanceError
 from never4ga.services.wrap import WorkspaceGoneError
@@ -228,6 +229,16 @@ STATUS_BY_ERROR: Final[dict[type[Never4gaError], MappedError]] = {
         False,
         "the Skill could not be started: the name is outside the Agent Skills format, "
         "is one Never4gA ships, or is already there",
+    ),
+    # 422 for the same reason: the request is legible and the Skill cannot be
+    # adopted as it stands. Not retryable -- nothing about it changes by asking
+    # again, and nothing was written.
+    SkillAdoptionError: MappedError(
+        422,
+        "cannot_adopt_skill",
+        False,
+        "the Skill could not be adopted: the client or Skill is not there, the name is "
+        "taken or outside the Agent Skills format, or its files cannot land as they are",
     ),
     ConceptCreationError: MappedError(
         422,

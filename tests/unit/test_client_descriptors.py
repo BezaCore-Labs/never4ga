@@ -205,3 +205,57 @@ class TestAMalformedDescriptorIsRefused:
         )
         with pytest.raises(DescriptorError, match="global_skils_path"):
             load_descriptors(tmp_path / "Integrations")
+
+
+class TestAPluginsIndex:
+    """A client whose plugins carry Skills says where it lists them (`core/09` section 7)."""
+
+    def test_only_claude_code_ships_one(self) -> None:
+        by_id = {d.client_id: d for d in shipped_descriptors()}
+        assert by_id["claude_code"].plugins_index_path == "~/.claude/plugins/installed_plugins.json"
+        assert by_id["claude_code"].plugins_index_key == "installPath"
+        assert by_id["claude_code"].plugin_skills_path == "skills"
+        assert by_id["codex_cli"].plugins_index_path is None
+        assert by_id["antigravity_cli"].plugins_index_path is None
+
+    def test_it_resolves_against_the_home_given(self, tmp_path: Path) -> None:
+        descriptor = ClientDescriptor(
+            client_id="probe",
+            title="Probe",
+            global_skills_path="~/.probe/skills",
+            plugins_index_path="~/.probe/plugins.json",
+            plugins_index_key="root",
+        )
+        assert descriptor.plugins_index(tmp_path) == tmp_path / ".probe" / "plugins.json"
+
+    def test_none_means_none(self, tmp_path: Path) -> None:
+        descriptor = ClientDescriptor("probe", "Probe", "~/.probe/skills")
+        assert descriptor.plugins_index(tmp_path) is None
+
+    def test_a_vault_descriptor_can_name_one(self, tmp_path: Path) -> None:
+        write(
+            tmp_path / "Integrations",
+            "probe",
+            'client_id = "probe"\n'
+            'title = "Probe"\n'
+            'global_skills_path = "~/.probe/skills"\n'
+            'plugins_index_path = "~/.probe/plugins.json"\n'
+            'plugins_index_key = "root"\n'
+            'plugin_skills_path = "capabilities/skills"\n',
+        )
+        by_id = {d.client_id: d for d in load_descriptors(tmp_path / "Integrations")}
+        assert by_id["probe"].plugins_index_key == "root"
+        assert by_id["probe"].plugin_skills_path == "capabilities/skills"
+
+    def test_an_index_without_its_key_is_refused(self, tmp_path: Path) -> None:
+        # An index whose entries cannot be read is a path that finds nothing.
+        write(
+            tmp_path / "Integrations",
+            "broken",
+            'client_id = "broken"\n'
+            'title = "Broken"\n'
+            'global_skills_path = "~/.broken/skills"\n'
+            'plugins_index_path = "~/.broken/plugins.json"\n',
+        )
+        with pytest.raises(DescriptorError, match="plugins_index_key"):
+            load_descriptors(tmp_path / "Integrations")
