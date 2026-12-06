@@ -44,6 +44,9 @@ _REQUIRED: Final = ("client_id", "title", "global_skills_path")
 _OPTIONAL: Final = (
     "workspace_skills_path",
     "global_agents_path",
+    "plugins_index_path",
+    "plugins_index_key",
+    "plugin_skills_path",
     "skill_format",
     "deployment",
     "detect_paths",
@@ -84,12 +87,25 @@ def parse_descriptor(data: dict[str, Any], source: str) -> ClientDescriptor:
             f"{source} asks for deployment {raw_deployment!r}; Never4gA can {allowed}"
         ) from error
 
+    plugins_index_path = _text(data.get("plugins_index_path"))
+    plugins_index_key = _text(data.get("plugins_index_key"))
+    if plugins_index_path is not None and not plugins_index_key:
+        # An index whose entries cannot be read is a path that silently finds
+        # nothing, which is the failure the descriptor model exists to prevent.
+        raise DescriptorError(
+            f"{source} names a plugins_index_path without the plugins_index_key "
+            "that gives each plugin's directory"
+        )
+
     return ClientDescriptor(
         client_id=str(data["client_id"]),
         title=str(data["title"]),
         global_skills_path=str(data["global_skills_path"]),
         workspace_skills_path=_text(data.get("workspace_skills_path")),
         global_agents_path=_text(data.get("global_agents_path")),
+        plugins_index_path=plugins_index_path,
+        plugins_index_key=plugins_index_key,
+        plugin_skills_path=str(data.get("plugin_skills_path", "skills")),
         skill_format=str(data.get("skill_format", "agent_skills")),
         deployment=deployment,
         detect_paths=tuple(str(item) for item in data.get("detect_paths", ())),

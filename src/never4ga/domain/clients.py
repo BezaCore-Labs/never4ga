@@ -75,6 +75,20 @@ class ClientDescriptor:
     #: An agent is a single file, unlike a Skill, which is a directory. That is
     #: the client's layout and not a choice here.
     global_agents_path: str | None = None
+    #: Where this client lists the plugins installed in it, when its plugins
+    #: can carry Skills (`core/09` section 7). A JSON document, read only to
+    #: find each installed plugin's directory; a plugin's Skills are its own,
+    #: and Never4gA lists them and never writes there (section 6,
+    #: `provider_native`). ``None`` means the client has no such index.
+    #:
+    #: The index rather than a directory scan, because a client may keep a
+    #: plugin it offers but has not installed on disk beside one it has.
+    plugins_index_path: str | None = None
+    #: The key under which the index gives each installed plugin's directory.
+    #: Required when :attr:`plugins_index_path` is set.
+    plugins_index_key: str | None = None
+    #: Where an installed plugin keeps its Skills, relative to its directory.
+    plugin_skills_path: str = "skills"
     #: The file layout of a Skill. Every client measured so far uses the open
     #: Agent Skills `SKILL.md` (core/04 section 20), and the field exists so
     #: that a client which does not is describable rather than unsupportable.
@@ -142,6 +156,12 @@ class ClientDescriptor:
 
     def global_skills_directory(self, home: Path) -> Path:
         return self._resolve(self.global_skills_path, home)
+
+    def plugins_index(self, home: Path) -> Path | None:
+        """The plugins index, when this client describes one."""
+        if self.plugins_index_path is None:
+            return None
+        return self._resolve(self.plugins_index_path, home)
 
     @property
     def takes_agents(self) -> bool:

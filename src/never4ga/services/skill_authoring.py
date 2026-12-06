@@ -42,13 +42,18 @@ from never4ga.services.scaffold import (
 from never4ga.services.skill_library import TEMPLATES_DIRECTORY
 from never4ga.services.vendoring import VendoringService
 
-__all__ = ["Authored", "SkillAuthor", "SkillAuthoringError"]
+__all__ = ["Authored", "SkillAuthor", "SkillAuthoringError", "is_skill_name"]
 
 #: The Agent Skills contract for a name: lowercase, digits and hyphens, no
 #: hyphen at either end, at most 64 characters. A Skill's directory is its
 #: name, so this is also what keeps the path portable.
 _NAME: Final = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 _NAME_LIMIT: Final = 64
+
+
+def is_skill_name(name: str) -> bool:
+    """Whether the Agent Skills format allows this name, and so this directory."""
+    return bool(_NAME.match(name)) and len(name) <= _NAME_LIMIT
 
 
 class SkillAuthoringError(Never4gaError):
@@ -81,7 +86,7 @@ class SkillAuthor:
         self._now = now
 
     def author(self, name: str, description: str) -> Authored:
-        if not _NAME.match(name) or len(name) > _NAME_LIMIT:
+        if not is_skill_name(name):
             raise SkillAuthoringError(
                 f"{name!r} is not a Skill name: lowercase letters, digits and single "
                 f"hyphens, at most {_NAME_LIMIT} characters, as the Agent Skills format asks"

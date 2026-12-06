@@ -36,6 +36,15 @@ class ClientFileStore(Protocol):
         """
         ...
 
+    def non_text_files(self, root: Path) -> tuple[str, ...]:
+        """The files under ``root`` that are not text, relative to it.
+
+        :meth:`read_tree` reports these with empty content, which cannot be
+        told from an empty file. Copying a tree *out* of a client has to know
+        the difference, or a font would arrive as an empty file.
+        """
+        ...
+
     def write_tree(self, root: Path, files: Mapping[str, str]) -> None:
         """Replace ``root`` with exactly these files."""
         ...

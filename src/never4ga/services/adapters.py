@@ -23,6 +23,7 @@ and says which in the reason.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -62,7 +63,10 @@ __all__ = [
     "AdapterSyncError",
     "CanonicalAgent",
     "CanonicalSkill",
+    "Claim",
     "ClientStatus",
+    "Discovery",
+    "OutsideSkill",
     "SyncOutcome",
     "canonical_agents",
     "canonical_skills",
@@ -113,6 +117,50 @@ class ClientStatus:
 
 
 @dataclass(frozen=True, slots=True)
+class OutsideSkill:
+    """A Skill a client has that the vault does not manage (`core/09` section 12).
+
+    Two kinds, told apart by :attr:`plugin`. One standing loose in a client's
+    skills directory was put there by a person or an installer, and reaches that
+    client alone. One a plugin carries is the plugin's (`core/09` section 6,
+    `provider_native`): listed so a person can choose to adopt it, never
+    reported as something wrong.
+    """
+
+    client_id: str
+    name: str
+    path: Path
+    #: The plugin carrying it, as the client's plugins index names it.
+    plugin: str | None = None
+    #: Whether the vault holds a Skill of this name. Only ever true for a
+    #: plugin's: a loose copy under a vault name is a collision instead.
+    in_vault: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class Discovery:
+    """What discovery found, and what it could not read.
+
+    Discovery output is local derived state (`core/09` section 12): it is
+    computed on asking and kept nowhere.
+    """
+
+    skills: tuple[OutsideSkill, ...]
+    #: A source that could not be read, said rather than skipped in silence.
+    problems: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class Claim:
+    """Whether a client's copy of an adopted Skill became Never4gA's to manage."""
+
+    client_id: str
+    path: Path
+    claimed: bool
+    detail: str
+
+
+@dataclass(frozen=True, slots=True)
 class AdapterFinding:
     """Something `adapters doctor` wants a person to know."""
 
@@ -126,7 +174,9 @@ class AdapterFinding:
         """Whether somebody has to decide something.
 
         A Skill that is simply missing is not: `sync --apply` deploys it. A
-        conflict is, because Never4gA will not resolve it either way.
+        conflict is, because Never4gA will not resolve it either way. A Skill
+        outside the vault is not: leaving it with one client is a choice a
+        person may make.
         """
         return self.code == "collision"
 
@@ -278,6 +328,10 @@ class AdapterService:
             )
             for descriptor in self._descriptors
         )
+
+    def client(self, client_id: str) -> ClientStatus:
+        """One client by id, or :class:`AdapterSyncError` naming the known ones."""
+        return self._client(client_id)
 
     def _client(self, client_id: str) -> ClientStatus:
         for status in self.clients():
@@ -441,13 +495,154 @@ class AdapterService:
                 continue
             if skills is None:
                 skills = canonical_skills(self._vault_files)
-            for action in self._plan_one(status, skills).actions:
+            plan = self._plan_one(status, skills)
+            for action in plan.actions:
                 finding = _FINDING_OF.get(action.kind)
                 if finding is not None:
                     findings.append(
                         AdapterFinding(finding, status.client_id, action.name, action.reason)
                     )
+            findings.extend(
+                AdapterFinding(
+                    "outside_vault",
+                    status.client_id,
+                    skill.name,
+                    str(skill.path),
+                )
+                for skill in self._loose(status, plan)
+            )
         return tuple(findings)
+
+    # -- what clients have that the vault does not --------------------------
+
+    def outside_vault(self) -> Discovery:
+        """Every Skill an installed client has that the vault does not manage.
+
+        Read-only (`core/09` section 12). A loose Skill is found from the same
+        plan sync makes: what it would *preserve* -- unmanaged, and under a
+        name the vault does not hold -- and that has a `SKILL.md` at its top.
+        A plugin's Skills are found through the client's plugins index, when
+        its descriptor names one.
+        """
+        skills = canonical_skills(self._vault_files)
+        names = {skill.name for skill in skills}
+        found: list[OutsideSkill] = []
+        problems: list[str] = []
+        for status in self.clients():
+            if not status.installed:
+                continue
+            found.extend(self._loose(status, self._plan_one(status, skills)))
+            carried, problem = self._plugin_skills(status, names)
+            found.extend(carried)
+            if problem is not None:
+                problems.append(problem)
+        return Discovery(tuple(found), tuple(problems))
+
+    def read_source(self, path: Path) -> tuple[Mapping[str, str], tuple[str, ...]]:
+        """A client's Skill directory, and which of its files are not text."""
+        return (
+            self._client_files.read_tree(path) or {},
+            self._client_files.non_text_files(path),
+        )
+
+    def claim(self, name: str) -> tuple[Claim, ...]:
+        """Take ownership of client copies that are the adopted Skill, byte for byte.
+
+        `core/09` section 6, `adopted`: the user imported it into Never4gA's
+        ownership. Without this the copy it was adopted from would stay
+        unmanaged under a vault name, and every sync after would report it as a
+        collision. Only an exact match is claimed, which is the same proof
+        section 25 asks before any write: a copy that differs is somebody's,
+        and stays theirs.
+        """
+        skill = next((s for s in canonical_skills(self._vault_files) if s.name == name), None)
+        if skill is None:
+            raise AdapterSyncError(f"the vault holds no Skill named {name!r} to claim copies of")
+        manifest = {item.key: item for item in self._deployments.load()}
+        claims: list[Claim] = []
+        for status in self.clients():
+            if not status.installed:
+                continue
+            target = status.skills_directory / name
+            key = (status.client_id, name)
+            if key in manifest or not self._client_files.exists(target):
+                continue
+            if self._client_files.is_symlink(target):
+                claims.append(
+                    Claim(status.client_id, target, False, "a symlink, which is the client's")
+                )
+                continue
+            present = self._client_files.read_tree(target) or {}
+            if tree_hash(present) != skill.content_hash:
+                claims.append(
+                    Claim(
+                        status.client_id,
+                        target,
+                        False,
+                        "differs from the adopted copy, so it stays the client's; "
+                        "`adapters sync` reports it as a collision until somebody decides",
+                    )
+                )
+                continue
+            manifest[key] = Deployment(
+                client_id=status.client_id,
+                name=name,
+                target=str(target),
+                source_path=str(skill.source_path),
+                source_hash=skill.content_hash,
+                deployed_hash=skill.content_hash,
+                mechanism=DeploymentMechanism.COPY,
+                deployed_at=format_timestamp(self._now()),
+                files=file_digests(present),
+            )
+            claims.append(
+                Claim(status.client_id, target, True, "managed now: it is the adopted Skill")
+            )
+        if any(claim.claimed for claim in claims):
+            self._deployments.save(tuple(manifest.values()))
+        return tuple(claims)
+
+    def _loose(self, status: ClientStatus, plan: SyncPlan) -> list[OutsideSkill]:
+        """The Skills a plan would preserve: unmanaged, under a name the vault lacks."""
+        return [
+            OutsideSkill(status.client_id, action.name, status.skills_directory / action.name)
+            for action in plan.actions
+            if action.kind is SyncActionKind.PRESERVE
+            and not _is_agent(action.name)
+            and self._client_files.exists(status.skills_directory / action.name / "SKILL.md")
+        ]
+
+    def _plugin_skills(
+        self, status: ClientStatus, vault_names: set[str]
+    ) -> tuple[list[OutsideSkill], str | None]:
+        """The Skills the client's installed plugins carry, as its index lists them."""
+        index = status.descriptor.plugins_index(self._home)
+        key = status.descriptor.plugins_index_key
+        if index is None or key is None or not self._client_files.exists(index):
+            return [], None
+        text = (self._client_files.read_tree(index) or {}).get(index.name, "")
+        try:
+            data = json.loads(text)
+        except ValueError:
+            return [], f"{index} is not JSON, so the Skills its plugins carry were not read"
+        found: list[OutsideSkill] = []
+        for label, root in sorted(set(_plugin_roots(data, key))):
+            directory = Path(root) if Path(root).is_absolute() else index.parent / root
+            skills_root = directory / status.descriptor.plugin_skills_path
+            if not self._client_files.exists(skills_root):
+                continue
+            found.extend(
+                OutsideSkill(
+                    status.client_id,
+                    entry.name,
+                    entry,
+                    plugin=label,
+                    in_vault=entry.name in vault_names,
+                )
+                for entry in self._entries(skills_root)
+                if self._client_files.exists(entry / "SKILL.md")
+            )
+        return found, None
 
     def apply(self, plans: Sequence[SyncPlan]) -> tuple[SyncOutcome, ...]:
         """Do what the plan said, and record what was done.
@@ -612,6 +807,27 @@ class AdapterService:
                 "the vault's path on this machine"
             )
         self._client_files.link_tree(target, self._vault_root / str(skill.source_path))
+
+
+def _plugin_roots(data: object, key: str, label: str | None = None) -> list[tuple[str, str]]:
+    """Every ``(plugin, directory)`` a plugins index gives under ``key``.
+
+    The index's shape is the client's, so this assumes none: it walks the whole
+    document and takes each string found under ``key``. A plugin is named by
+    the nearest mapping key above its entry, which is how an index keyed by
+    plugin reads, and by its directory's name when there is none.
+    """
+    found: list[tuple[str, str]] = []
+    if isinstance(data, dict):
+        for name, value in data.items():
+            if name == key and isinstance(value, str):
+                found.append((label or Path(value).name, value))
+            else:
+                found.extend(_plugin_roots(value, key, str(name)))
+    elif isinstance(data, list):
+        for item in data:
+            found.extend(_plugin_roots(item, key, label))
+    return found
 
 
 def _records_for(client_id: str, skills: Sequence[CanonicalSkill]) -> tuple[ExtensionRecord, ...]:

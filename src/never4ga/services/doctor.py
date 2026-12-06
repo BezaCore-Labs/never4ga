@@ -1132,6 +1132,13 @@ class Doctor:
 
         A client that is not installed is not reported either. Not having Codex
         on this machine is not a problem with the vault.
+
+        **A Skill a client has and the vault does not is reported**
+        (`core/09` section 12): it reaches that one client and no other, which
+        is the state the vault exists to prevent. Only one standing loose in a
+        client's skills directory, never one a plugin carries -- the plugin
+        owns that, and a warning nobody could clear without removing the
+        plugin is one nobody would read.
         """
         if self._adapters is None:
             return []
@@ -1157,6 +1164,21 @@ class Doctor:
                         Severity.WARNING,
                         None,
                         "run `never4ga adapters sync --apply`",
+                    )
+                )
+            elif finding.code == "outside_vault":
+                findings.append(
+                    Finding(
+                        "skill_outside_vault",
+                        f"{where} is not in the vault, so no other client has it "
+                        f"({finding.detail})",
+                        Severity.WARNING,
+                        None,
+                        # A choice, not a verb: adopting is a review
+                        # (`core/04` section 27), so `repair` must never run it.
+                        f"review it, then `never4ga skills adopt {finding.client_id} "
+                        f"{finding.name} --apply` brings it into the vault for every client; "
+                        "or remove it from the client if it is not wanted",
                     )
                 )
         return findings

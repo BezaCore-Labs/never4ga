@@ -282,3 +282,82 @@ class TestSkillsNew:
         again = run("skills", "new", "release-notes", "--description", "Again.")
         assert again.code == EXIT_FAILED
         assert "already exists" in (again.out + again.err)
+
+
+def stray_skill(skills: Path, name: str) -> Path:
+    """A Skill put into a client by hand, as an installer would."""
+    directory = skills / name
+    (directory / "scripts").mkdir(parents=True)
+    (directory / "SKILL.md").write_text(
+        f"---\nname: {name}\ndescription: Tidies things. Use when asked.\nlicense: MIT\n---\n"
+        "# Tidy\n",
+        encoding="utf-8",
+    )
+    (directory / "scripts" / "tidy.py").write_text("print('tidy')\n", encoding="utf-8")
+    return directory
+
+
+@pytest.fixture
+def second(vault: Path, home: Path, probe: Path) -> Path:
+    """Another client, so a Skill adopted from one can be seen reaching the other."""
+    (vault / "50_System" / "Integrations" / "second.toml").write_text(
+        'client_id = "second"\n'
+        'title = "Second"\n'
+        'global_skills_path = "~/.second/skills"\n'
+        'detect_paths = ["~/.second"]\n'
+        'measured_on = "2026-08-25"\n',
+        encoding="utf-8",
+    )
+    (home / ".second").mkdir(parents=True)
+    return home / ".second" / "skills"
+
+
+class TestSkillsOutsideTheVault:
+    def test_skills_status_lists_one_a_client_has(self, run: Run, probe: Path) -> None:
+        stray_skill(probe, "tidy-things")
+        result = run("skills", "status", as_json=True)
+        assert result.code == EXIT_OK
+        assert [(s["client"], s["name"], s["plugin"]) for s in result.json["outside_vault"]] == [
+            ("probe", "tidy-things", None)
+        ]
+        assert "tidy-things" in run("skills", "status").out
+
+    def test_doctor_reports_it(self, run: Run, probe: Path) -> None:
+        stray_skill(probe, "tidy-things")
+        run("index")
+        result = run("doctor", as_json=True)
+        codes = {finding["code"] for finding in result.json["findings"]}
+        assert "skill_outside_vault" in codes
+
+    def test_adopt_without_apply_writes_nothing(
+        self, run: Run, probe: Path, vault: Path, home: Path
+    ) -> None:
+        stray_skill(probe, "tidy-things")
+        before = (tree_digest(vault), tree_digest(home))
+        result = run("skills", "adopt", "probe", "tidy-things", as_json=True)
+        assert result.code == EXIT_OK
+        assert result.json["applied"] is False
+        assert result.json["scripts"] == ["scripts/tidy.py"]
+        assert (tree_digest(vault), tree_digest(home)) == before
+        assert "read these before adopting" in run("skills", "adopt", "probe", "tidy-things").out
+
+    def test_adopted_and_synced_it_reaches_the_other_client(
+        self, run: Run, probe: Path, second: Path, vault: Path
+    ) -> None:
+        stray_skill(probe, "tidy-things")
+        adopted = run("skills", "adopt", "probe", "tidy-things", "--apply", as_json=True)
+        assert adopted.code == EXIT_OK
+        assert (vault / "50_System" / "Skills" / "tidy-things" / "scripts" / "tidy.py").is_file()
+        assert (vault / adopted.json["provenance"]).is_file()
+        assert run("adapters", "sync", "--apply", as_json=True).code == EXIT_OK
+        assert (second / "tidy-things" / "SKILL.md").is_file()
+        # The copy it came from is managed now, not a collision.
+        assert run("adapters", "doctor", as_json=True).code == EXIT_OK
+        assert run("skills", "status", as_json=True).json["outside_vault"] == []
+
+    def test_a_refusal_fails_and_writes_nothing(self, run: Run, probe: Path, vault: Path) -> None:
+        before = tree_digest(vault)
+        result = run("skills", "adopt", "probe", "not-there", "--apply", as_json=True)
+        assert result.code == EXIT_FAILED
+        assert "not-there" in result.err
+        assert tree_digest(vault) == before
