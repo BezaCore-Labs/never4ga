@@ -129,8 +129,9 @@ _REPAIRS: Final[dict[str, Action]] = {
 #: existence is a person's decision; a repair finding one missing means
 #: something larger is wrong than a repair should paper over.
 #:
-#: ``agent_pointer_missing`` / ``agent_files_not_ignored`` -- their fix writes
-#: into a *repository* rather than the vault, and
+#: ``agent_pointer_missing`` / ``agent_files_not_ignored`` /
+#: ``agent_file_beside_agents_md`` -- their fix writes or removes a file
+#: in a *repository* rather than the vault, and
 #: `details/security-configuration.md` section 7.1 requires that the user invoked
 #: that command. Somebody who typed `repair` did not type `adapters sync`.
 #:
@@ -150,6 +151,7 @@ _DELIBERATELY_EXCLUDED: Final = frozenset(
         "no_vault_identity",
         "agent_pointer_missing",
         "agent_files_not_ignored",
+        "agent_file_beside_agents_md",
         "stale_adapter_deployment",
         "untracked_document",
     }

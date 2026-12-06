@@ -30,6 +30,6 @@ mcp_add_arguments = ["mcp", "add", "--scope", "user", "-t", "stdio", "{name}", "
 mcp_list_arguments = ["mcp", "list"]
 mcp_remove_arguments = ["mcp", "remove", "--scope", "user", "{name}"]
 
-# The repo-side name this client reads, occupied by a generated pointer
+# No repository_rules_path: from 2.1.277 Claude Code reads a repository's
+# AGENTS.md natively, and a CLAUDE.md beside it would switch that off
 # (details/agent-instruction-layering.md section 3.2).
-repository_rules_path = "CLAUDE.md"

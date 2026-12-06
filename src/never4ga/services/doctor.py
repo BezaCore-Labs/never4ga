@@ -1266,6 +1266,57 @@ class Doctor:
                         )
                     )
             findings.extend(self._check_pointer(mapping, root))
+            findings.extend(self._check_beside_agents_md(mapping, root))
+        return findings
+
+    def _check_beside_agents_md(self, mapping: WorkspaceMapping, root: PurePath) -> list[Finding]:
+        """A client's own instruction file beside `AGENTS.md`, one finding each.
+
+        `details/agent-instruction-layering.md` sections 5.1 and 7. Never4gA
+        writes `AGENTS.md` alone, and every supported client reads it natively,
+        but Claude Code reads it only when no `CLAUDE.md`, `.claude/CLAUDE.md` or
+        `CLAUDE.local.md` sits beside or above it. A client's generator can
+        write one, so detection is the control. `GEMINI.md` switches nothing
+        off and is reported all the same, since a second instruction file can
+        contradict the first.
+
+        An excepted repository is checked too: its tracked `AGENTS.md` is
+        switched off by a `CLAUDE.md` just as a pointer is.
+        """
+        repositories = self._repositories
+        if repositories is None:
+            return []
+        findings: list[Finding] = []
+        for name in BESIDE_AGENTS_MD:
+            if not repositories.exists(root, name):
+                continue
+            generated = is_generated(repositories.read_text(root, name))
+            findings.append(
+                Finding(
+                    code="agent_file_beside_agents_md",
+                    message=(
+                        f"{root}/{name} sits beside AGENTS.md"
+                        + (
+                            ", a pointer Never4gA no longer writes"
+                            if generated
+                            else "; a second instruction file can contradict the first"
+                        )
+                        + (
+                            ", and Claude Code reads it instead of AGENTS.md"
+                            if name in SWITCHES_AGENTS_MD_OFF
+                            else ""
+                        )
+                    ),
+                    severity=Severity.WARNING,
+                    path=mapping.workspace_path,
+                    repair_hint=(
+                        "run `never4ga adapters sync --apply --repositories`, which removes it"
+                        if generated
+                        else f"move what {name} says into AGENTS.md or the repository's "
+                        "documentation, then delete it"
+                    ),
+                )
+            )
         return findings
 
     def _check_pointer(self, mapping: WorkspaceMapping, root: PurePath) -> list[Finding]:
@@ -1978,11 +2029,19 @@ def _closes(document: StoredDocument) -> list[ConceptId]:
     return _relation_targets(document, CLOSES)
 
 
-#: The two files every session is required to read first. `AGENTS.md` is the
-#: authoritative one and `CLAUDE.md` is subordinate to it
-#: (`details/agent-instruction-layering.md` section 8); both are checked,
-#: because both are read.
+#: The files a session reads first. `AGENTS.md` is the authoritative one; a
+#: `CLAUDE.md` is no longer generated, but one a client writes is read, so the
+#: paths it names are checked too (`details/agent-instruction-layering.md`
+#: section 4).
 AGENT_INSTRUCTION_FILES: Final = ("AGENTS.md", "CLAUDE.md")
+
+#: Client instruction files `doctor` reports beside `AGENTS.md`
+#: (`details/agent-instruction-layering.md` section 7).
+BESIDE_AGENTS_MD: Final = ("CLAUDE.md", ".claude/CLAUDE.md", "CLAUDE.local.md", "GEMINI.md")
+
+#: Those of them that stop Claude Code reading `AGENTS.md` natively
+#: (`details/agent-instruction-layering.md` section 3.2).
+SWITCHES_AGENTS_MD_OFF: Final = frozenset({"CLAUDE.md", ".claude/CLAUDE.md", "CLAUDE.local.md"})
 
 #: A path is worth checking when it is a Markdown link target, and only then.
 #:

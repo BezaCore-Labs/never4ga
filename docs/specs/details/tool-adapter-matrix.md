@@ -20,13 +20,15 @@ sources:
 |---|---|---|---|
 | Global instruction | `~/.claude/CLAUDE.md` | `~/.codex/AGENTS.md` | `~/.gemini/GEMINI.md` |
 | Global Skill source | `~/.claude/skills/<skill>/SKILL.md` | `$HOME/.agents/skills/<skill>/SKILL.md` | `~/.gemini/config/skills/<skill>/SKILL.md` |
-| Repo instruction | `CLAUDE.md` | `AGENTS.md` / override chain | `AGENTS.md` or `GEMINI.md` |
+| Repo instruction | `AGENTS.md` natively from 2.1.277 when no `CLAUDE.md` is present; otherwise `CLAUDE.md` | `AGENTS.md` / override chain | `AGENTS.md` and `GEMINI.md`, combined |
 | Repo Skill | `.claude/skills/<skill>/` | `.agents/skills/<skill>/` | `.agents/skills/<skill>/` |
 | Skill format | `SKILL.md` | Agent Skills `SKILL.md` | Agent Skills `SKILL.md` |
 | Progressive Skill loading | Yes | Yes | Yes |
 | MCP | Yes | Yes | Yes |
 | Shell/CLI fallback | Yes | Yes | Yes |
 | Never4gA model proxy required | No | No | No |
+
+The *Repo instruction* row was read from each vendor's documentation on 2026-12-06 (ADR-0054), not measured. Whatever else a client reads, Never4gA writes only `AGENTS.md` into a repository.
 
 ## Adapter rule
 

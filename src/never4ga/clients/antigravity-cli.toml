@@ -27,6 +27,6 @@ mcp_add_arguments = ["mcp", "add", "-t", "stdio", "{name}", "{command}"]
 mcp_list_arguments = ["mcp", "list"]
 mcp_remove_arguments = ["mcp", "remove", "{name}"]
 
-# The repo-side name this client reads, occupied by a generated pointer
-# (details/agent-instruction-layering.md section 3.2).
-repository_rules_path = "GEMINI.md"
+# No repository_rules_path: Antigravity CLI reads a repository's AGENTS.md
+# natively, and combines it with a GEMINI.md when there is one
+# (details/tool-adapter-matrix.md).

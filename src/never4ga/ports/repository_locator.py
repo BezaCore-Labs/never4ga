@@ -132,3 +132,14 @@ class RepositoryLocator(Protocol):
         section 11 requires sync to be idempotent.
         """
         ...
+
+    def remove(self, repository_root: PurePath, relative: str) -> None:
+        """Remove the file at ``relative``; nothing there is not an error.
+
+        Removing a pointer Never4gA generated under a name it no longer writes
+        is a write into the repository, governed by the same conditions as
+        :meth:`write_text` and decided by the same caller
+        (`details/agent-instruction-layering.md` sections 5.2 and 6). A missing
+        file is already the state asked for, which keeps sync idempotent.
+        """
+        ...

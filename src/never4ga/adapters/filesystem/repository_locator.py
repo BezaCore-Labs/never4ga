@@ -140,3 +140,6 @@ class GitRepositoryLocator:
         target = Path(repository_root, relative)
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(content, encoding=_ENCODING)
+
+    def remove(self, repository_root: PurePath, relative: str) -> None:
+        Path(repository_root, relative).unlink(missing_ok=True)

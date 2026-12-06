@@ -357,6 +357,58 @@ class TestThePointerIsWhereItShouldBe:
         assert "agent_files_not_ignored" in diagnose(vault, locator)
 
 
+class TestAnInstructionFileBesideAgentsMd:
+    """`details/agent-instruction-layering.md` sections 5.1 and 7: a client's
+    own instruction file beside `AGENTS.md` is reported, because three of them
+    switch Claude Code's native reading of `AGENTS.md` off."""
+
+    @pytest.mark.parametrize(
+        "name", ["CLAUDE.md", ".claude/CLAUDE.md", "CLAUDE.local.md", "GEMINI.md"]
+    )
+    def test_a_hand_written_one_is_reported(self, vault: Path, name: str) -> None:
+        locator = _synced(vault)
+        locator.put_file(REPO, name, "# Notes\n")
+        found = diagnose(vault, locator)
+        assert "agent_file_beside_agents_md" in found
+        assert name in found["agent_file_beside_agents_md"]
+
+    def test_a_generated_one_is_reported_too(self, vault: Path) -> None:
+        # Left by an earlier version; sync removes it, so the hint says so.
+        locator = _synced(vault)
+        locator.put_file(REPO, "CLAUDE.md", f"{POINTER_MARKER}\n\n# CLAUDE.md\n")
+        assert "agent_file_beside_agents_md" in diagnose(vault, locator)
+
+    def test_a_repository_with_agents_md_alone_is_not(self, vault: Path) -> None:
+        assert "agent_file_beside_agents_md" not in diagnose(vault, _synced(vault))
+
+    def test_an_excepted_repository_is_checked_as_well(self, vault: Path) -> None:
+        # Its tracked `AGENTS.md` is switched off by a `CLAUDE.md` just the same.
+        locator = a_locator("# The contract\n")
+        locator.put_file(REPO, "CLAUDE.md", "# Notes\n")
+        found = diagnose(vault, locator, ships_agent_contract=True)
+        assert "agent_file_beside_agents_md" in found
+
+    def test_each_file_is_its_own_finding(self, vault: Path) -> None:
+        locator = _synced(vault)
+        locator.put_file(REPO, "CLAUDE.md", "# Notes\n")
+        locator.put_file(REPO, "GEMINI.md", "# Notes\n")
+        diagnosis = Doctor(
+            FileSystemVaultFileStore(vault),
+            FileSystemMarkdownStore(vault),
+            now=fixed_clock,
+            repositories=locator,
+            mappings=[
+                WorkspaceMapping(
+                    workspace_id=ConceptId.parse(WORKSPACE_ID),
+                    workspace_path=VaultPath.parse(WORKSPACE_PATH),
+                    repository_root=REPO,
+                )
+            ],
+        ).diagnose()
+        beside = [f for f in diagnosis.findings if f.code == "agent_file_beside_agents_md"]
+        assert len(beside) == 2
+
+
 def _synced(vault: Path) -> FakeRepositoryLocator:
     """A repository as `adapters sync --apply` would leave it."""
     locator = FakeRepositoryLocator(roots=[REPO])

@@ -7,8 +7,7 @@ Covers packaged documentation only. Source code under `src/` and `tests/` is ver
 | File | SHA-256 | Bytes |
 |---|---|---:|
 | `.gitignore` | `5d93f508e89ffbf25747fe982bb9b4ad214a80cf3f6f5f635964d46bd7fb503f` | 443 |
-| `AGENTS.md` | `819755525adc4b9d97b7023a58b123a26ce13202d7858655ebb520effc1f7a72` | 8054 |
-| `CLAUDE.md` | `336cc4fbf19beaada7ccf9986414fa91851a8d7a07dfb3ccbe800a69eed0ab49` | 11 |
+| `AGENTS.md` | `785468ebb06e4f44c3259b43b1d0b0bd3ad5f4d8865658ad6c40a761c77986b1` | 8160 |
 | `LICENSE` | `074e6e32c86a4c0ef8b3ed25b721ca23aca83df277cd88106ef7177c354615ff` | 10280 |
 | `README.md` | `c9c8b93aabd3bde67b2cb92340f43ab74aba069b36bff5b9eff4fd5081bb52d1` | 10528 |
 | `bootstrap/skills/architecture-review/SKILL.md` | `89e5f31d5c31579f26fa20d26603c78b6ebfa81f55c89b8ebec0f5d1c73b0993` | 2214 |
