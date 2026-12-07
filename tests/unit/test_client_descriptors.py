@@ -176,11 +176,13 @@ class TestAMalformedDescriptorIsRefused:
             load_descriptors(tmp_path / "Integrations")
 
 
-class TestSkillDeploymentFieldsAreGone:
-    """No client is deployed Skills: every one reads the shared Skills folder."""
+class TestRetiredSkillDeploymentFields:
+    """No client is deployed Skills any more; a descriptor that still names how still loads."""
 
-    @pytest.mark.parametrize("field", ["deployment", "plugins_index_path", "plugin_skills_path"])
-    def test_a_descriptor_naming_one_is_refused(self, tmp_path: Path, field: str) -> None:
+    @pytest.mark.parametrize(
+        "field", ["deployment", "plugins_index_path", "plugins_index_key", "plugin_skills_path"]
+    )
+    def test_a_descriptor_naming_one_loads_and_ignores_it(self, tmp_path: Path, field: str) -> None:
         write(
             tmp_path / "Integrations",
             "old",
@@ -189,5 +191,20 @@ class TestSkillDeploymentFieldsAreGone:
             'global_skills_path = "~/.old/skills"\n'
             f'{field} = "x"\n',
         )
-        with pytest.raises(DescriptorError, match=field):
+        by_id = {d.client_id: d for d in load_descriptors(tmp_path / "Integrations")}
+        assert by_id["old"].global_skills_path == "~/.old/skills"
+        assert not hasattr(by_id["old"], field)
+
+    def test_a_typo_beside_one_is_still_refused(self, tmp_path: Path) -> None:
+        write(
+            tmp_path / "Integrations",
+            "old",
+            'client_id = "old"\n'
+            'title = "Old"\n'
+            'global_skills_path = "~/.old/skills"\n'
+            'deployment = "copy"\n'
+            'global_skils_path = "~/.old/typo"\n',
+        )
+        with pytest.raises(DescriptorError, match="global_skils_path") as raised:
             load_descriptors(tmp_path / "Integrations")
+        assert "deployment" not in str(raised.value)
