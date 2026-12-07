@@ -38,6 +38,7 @@ from never4ga.adapters.clients import SubprocessClientRegistry
 from never4ga.adapters.filesystem import (
     DeploymentFile,
     ExtensionRegistryFile,
+    FileSystemClientFileStore,
     FileSystemMarkdownStore,
     FileSystemVaultFileStore,
     GitRepositoryLocator,
@@ -86,6 +87,7 @@ from never4ga.domain.context import (
     terms_from_task,
 )
 from never4ga.domain.document import VaultPath
+from never4ga.domain.extensions import SyncActionKind
 from never4ga.domain.identity import ConceptId, SessionId
 from never4ga.domain.scope import ScopeRequest
 from never4ga.domain.sessions import SessionStateError
@@ -138,7 +140,7 @@ from never4ga.services import (
     scope_refusal,
     validate_vault,
 )
-from never4ga.services.adapters import AdapterService, AdapterSyncError, OutsideSkill
+from never4ga.services.adapters import AdapterService, AdapterSyncError, SkillCopy
 from never4ga.services.authoring import OWNER_ACTOR, format_timestamp, utc_now
 from never4ga.services.connections import ConnectionRegistry, secret_ref_for
 from never4ga.services.dashboard import refresh as dashboard_refresh
@@ -158,9 +160,8 @@ from never4ga.services.repository_pointers import (
     RepositoryPointerSync,
 )
 from never4ga.services.sessions import SessionService
-from never4ga.services.skill_adoption import AdoptionPlan, SkillAdopter, SkillAdoptionError
 from never4ga.services.skill_authoring import SkillAuthor, SkillAuthoringError
-from never4ga.services.skill_library import SkillLibrary
+from never4ga.services.skill_library import SkillLibrary, SkillRefresh
 from never4ga.services.vendoring import VendoringService
 from never4ga.services.work_recording import noting_a_lost_record, record_tracker_write
 from never4ga.services.work_writing import WorkWriteService
@@ -1290,15 +1291,10 @@ def _perform(context: _Context, indexes: _Indexes, plan: RepairPlan) -> list[str
             result = VaultInitializer(context.files, context.documents).initialize()
             done.append(f"restored {len(result.created)} missing item(s)")
         elif action is Action.REFRESH_LIBRARY:
-            library = SkillLibrary(context.files)
-            # No `force`: a Skill whose provenance says somebody edited it is
-            # left alone and goes on being reported. An edited shipped Skill
-            # is the person's now, and that is not a failure of this repair.
-            changes = (
-                *library.refresh(apply=True),
-                *library.refresh_templates(apply=True),
-            )
-            done.append(f"refreshed {len(changes)} shipped document(s)")
+            # No `force`: a template somebody edited is theirs now, and is
+            # left alone and goes on being reported.
+            changes = SkillLibrary(context.files).refresh_templates(apply=True)
+            done.append(f"refreshed {len(changes)} shipped template(s)")
         elif action is Action.REINDEX:
             done.append(_reindex_for_repair(context, indexes))
     return done
@@ -2270,24 +2266,21 @@ def _short(version: str | None) -> str:
 
 
 def _skills_status(context: _Context, arguments: argparse.Namespace) -> int:
-    library = SkillLibrary(context.files)
-    statuses = (*library.status(), *library.template_status())
-    outside, problems = _outside_vault(context)
+    """Where the shipped Skills and Templates stand, and which Skills the vault has not copied."""
+    service = _adapter_service(context)
+    statuses = (*service.shipped_skills(), *SkillLibrary(context.files).template_status())
+    copies = service.pending_copies()
     lines = [
         f"  {s.state.value:<20} {s.name:<22} "
         f"{_short(s.vault_version)} -> {_short(s.shipped_version)}"
         for s in statuses
     ]
-    if outside:
-        lines.append("outside the vault (`skills adopt <client> <name>` brings one in):")
-        lines.extend(
-            f"  {skill.client_id:<20} {skill.name:<22} "
-            + (f"plugin {skill.plugin}" if skill.plugin else str(skill.path))
-            for skill in outside
-        )
-    lines.extend(f"  could not read: {problem}" for problem in problems)
+    if copies:
+        lines.append("not yet copied into the vault (`adapters sync --apply` copies them):")
+        lines.extend(f"  {'new' if c.new else 'changed':<20} {c.name}" for c in copies)
     context.reporter.emit(
         {
+            "shared_folder": str(service.shared_skills_directory),
             "skills": [
                 {
                     "name": s.name,
@@ -2297,136 +2290,11 @@ def _skills_status(context: _Context, arguments: argparse.Namespace) -> int:
                 }
                 for s in statuses
             ],
-            "outside_vault": [
-                {
-                    "client": skill.client_id,
-                    "name": skill.name,
-                    "path": str(skill.path),
-                    "plugin": skill.plugin,
-                    "in_vault": skill.in_vault,
-                }
-                for skill in outside
-            ],
-            "problems": list(problems),
+            "not_copied": [{"name": c.name, "new": c.new} for c in copies],
         },
-        "\n".join(lines) or "no canonical Skills",
+        "\n".join(lines) or "nothing shipped",
     )
     return EXIT_OK
-
-
-def _outside_vault(context: _Context) -> tuple[tuple[OutsideSkill, ...], tuple[str, ...]]:
-    """What clients have that the vault does not, or why that could not be read.
-
-    `skills status` answered without reading any client before, so a client
-    descriptor it cannot read is reported in its output rather than allowed to
-    take the rest of the answer down with it.
-    """
-    try:
-        discovery = _adapter_service(context).outside_vault()
-    except Never4gaError as error:
-        return (), (str(error),)
-    return discovery.skills, discovery.problems
-
-
-def _skills_adopt(context: _Context, arguments: argparse.Namespace) -> int:
-    """Bring a Skill one client has into the vault, so every client gets it.
-
-    Dry run by default. `core/04` section 27 makes adopting third-party
-    material a review, and the dry run is what there is to review: every file
-    that would land, the scripts named, and what would be left behind.
-    """
-    adopter = SkillAdopter(
-        _adapter_service(context),
-        context.files,
-        VendoringService(context.files, context.documents),
-        actor=context.actor,
-    )
-    try:
-        if not arguments.apply:
-            plan = adopter.plan(arguments.client, arguments.name, plugin=arguments.plugin)
-            context.reporter.emit(
-                {**_adoption_payload(plan), "applied": False},
-                _adoption_text(plan, applied=False),
-            )
-            return EXIT_OK
-        adopted = adopter.adopt(arguments.client, arguments.name, plugin=arguments.plugin)
-    except SkillAdoptionError as error:
-        context.reporter.fail(
-            StructuredError(
-                "cannot_adopt_skill",
-                str(error),
-                repair_hint="nothing was written; `skills status` lists what can be adopted",
-            )
-        )
-        return EXIT_FAILED
-    claims = [
-        f"  {'claimed' if claim.claimed else 'left':<8} {claim.client_id:<20} {claim.detail}"
-        for claim in adopted.claims
-    ]
-    context.reporter.emit(
-        {
-            **_adoption_payload(adopted.plan),
-            "applied": True,
-            "provenance": str(adopted.provenance),
-            "claims": [
-                {
-                    "client": claim.client_id,
-                    "path": str(claim.path),
-                    "claimed": claim.claimed,
-                    "detail": claim.detail,
-                }
-                for claim in adopted.claims
-            ],
-        },
-        "\n".join(
-            [
-                _adoption_text(adopted.plan, applied=True),
-                f"  provenance: {adopted.provenance}",
-                *claims,
-                "  run `never4ga adapters sync --apply` to deploy it to every client",
-            ]
-        ),
-    )
-    return EXIT_OK
-
-
-def _adoption_payload(plan: AdoptionPlan) -> dict[str, object]:
-    return {
-        "client": plan.client_id,
-        "name": plan.name,
-        "source": str(plan.source),
-        "plugin": plan.plugin,
-        "destination": str(plan.destination),
-        "files": list(plan.files),
-        "scripts": list(plan.scripts),
-        "left_behind": list(plan.left_behind),
-        "license": plan.license,
-        "author": plan.author,
-        "notes": list(plan.notes),
-    }
-
-
-def _adoption_text(plan: AdoptionPlan, *, applied: bool) -> str:
-    origin = f"the plugin {plan.plugin}" if plan.plugin else plan.client_title
-    lines = [
-        f"{'adopted' if applied else 'would adopt'} {plan.name} from {origin}",
-        f"  from:     {plan.source}",
-        f"  into:     {plan.destination}",
-        f"  files:    {', '.join(plan.files)}",
-    ]
-    if plan.scripts:
-        lines.append(f"  scripts:  {', '.join(plan.scripts)} -- read these before adopting")
-    if plan.license:
-        lines.append(f"  licence:  {plan.license}")
-    if plan.left_behind:
-        lines.append(
-            f"  left:     {', '.join(plan.left_behind)} "
-            "(hidden directories and Python caches are not copied)"
-        )
-    lines.extend(f"  note:     {note}" for note in plan.notes)
-    if not applied:
-        lines.append("  review it, then run again with --apply")
-    return "\n".join(lines)
 
 
 def _skills_provenance(context: _Context, _: argparse.Namespace) -> int:
@@ -2460,11 +2328,11 @@ def _skills_provenance(context: _Context, _: argparse.Namespace) -> int:
 
 
 def _skills_new(context: _Context, arguments: argparse.Namespace) -> int:
-    """Start a Skill of ours: the file from the template, the record beside it."""
+    """Start a Skill of ours in the shared Skills folder, from the template."""
     author = SkillAuthor(
         context.files,
-        VendoringService(context.files, context.documents),
-        actor=context.actor,
+        FileSystemClientFileStore(),
+        _adapter_service(context).shared_skills_directory,
     )
     try:
         authored = author.author(arguments.name, arguments.description)
@@ -2478,14 +2346,10 @@ def _skills_new(context: _Context, arguments: argparse.Namespace) -> int:
         )
         return EXIT_FAILED
     context.reporter.emit(
-        {
-            "name": authored.name,
-            "path": str(authored.path),
-            "provenance": str(authored.provenance),
-        },
-        f"started {authored.name}\n  skill:      {authored.path}\n"
-        f"  provenance: {authored.provenance}\n"
-        "  fill in every <angle-bracketed> line, then run `never4ga adapters sync`",
+        {"name": authored.name, "path": str(authored.path)},
+        f"started {authored.name}\n  skill: {authored.path}\n"
+        "  fill in every <angle-bracketed> line; `never4ga adapters sync --apply` "
+        "then copies it into the vault",
     )
     return EXIT_OK
 
@@ -2531,22 +2395,24 @@ def _skills_provenance_record(context: _Context, arguments: argparse.Namespace) 
 
 
 def _skills_refresh(context: _Context, arguments: argparse.Namespace) -> int:
-    """Carry improved Skills into a vault that already exists.
+    """Carry improved shipped Skills and Templates to where they live.
 
-    Dry run by default, for the reason `adapters sync` is: the target is a
-    Git-backed vault whose Skills the user is entitled to have edited, and
-    core/04 section 25 rule 7 wants a dry run available wherever ownership is
-    at stake.
+    Shipped Skills go to the shared Skills folder, templates to the vault. Dry
+    run by default: the user may have edited either, and core/04 section 25
+    rule 7 wants a dry run wherever that is at stake.
     """
+    service = _adapter_service(context)
     library = SkillLibrary(context.files)
     changes = (
-        *library.refresh(apply=arguments.apply, force=arguments.force),
+        *service.refresh_shipped(apply=arguments.apply, force=arguments.force),
         *library.refresh_templates(apply=arguments.apply, force=arguments.force),
     )
     blocked = (
         []
         if arguments.force
-        else [s for s in (*library.status(), *library.template_status()) if s.needs_a_person]
+        else [
+            s for s in (*service.shipped_skills(), *library.template_status()) if s.needs_a_person
+        ]
     )
 
     lines = [
@@ -2570,7 +2436,7 @@ def _skills_refresh(context: _Context, arguments: argparse.Namespace) -> int:
             ],
             "left_alone": [{"name": s.name, "state": s.state.value} for s in blocked],
         },
-        "\n".join(lines) or "every canonical Skill is current",
+        "\n".join(lines) or "every shipped Skill and Template is current",
     )
     return EXIT_OK
 
@@ -2585,7 +2451,6 @@ def _adapters_list(context: _Context, arguments: argparse.Namespace) -> int:
                     "title": status.descriptor.title,
                     "installed": status.installed,
                     "skills_directory": str(status.skills_directory),
-                    "deployment": status.descriptor.deployment.value,
                     "measured_on": status.descriptor.measured_on,
                 }
                 for status in statuses
@@ -2623,8 +2488,10 @@ def _pointer_sync(context: _Context, *, adopt: bool = False) -> RepositoryPointe
 def _adapters_sync(context: _Context, arguments: argparse.Namespace) -> int:
     """Show the diff; write only with --apply.
 
-    core/04 section 7 step 4 makes dry-run opt-in. This inverts it, because the
-    target is a user's home directory across every client they have installed.
+    Writes the shipped Skills into the shared Skills folder, copies that folder
+    into the vault, and deploys agents. core/04 section 7 step 4 makes dry-run
+    opt-in; this inverts it, because the targets are the user's home directory
+    and vault.
     """
     if arguments.adopt and not arguments.repositories:
         context.reporter.fail(
@@ -2638,6 +2505,9 @@ def _adapters_sync(context: _Context, arguments: argparse.Namespace) -> int:
     service = _adapter_service(context)
     plans = service.plan(arguments.client)
     actions = [(plan.client_id, action) for plan in plans for action in plan.actions]
+    refreshes = service.refresh_shipped(apply=arguments.apply)
+    # After the refresh, so a shipped Skill just written is copied in the same run.
+    copies = service.copy_skills() if arguments.apply else service.pending_copies()
 
     # The repository-pointer half. A pointer is not deployed *to a client*, so it
     # is not filtered by --client: the file is the same whichever client is
@@ -2653,6 +2523,7 @@ def _adapters_sync(context: _Context, arguments: argparse.Namespace) -> int:
         applied = [outcome for outcome in outcomes if outcome.applied]
         context.reporter.emit(
             {
+                **_skills_payload(refreshes, copies),
                 "applied": [
                     {
                         "client": outcome.action.client_id,
@@ -2675,6 +2546,7 @@ def _adapters_sync(context: _Context, arguments: argparse.Namespace) -> int:
             },
             _sync_summary(
                 [(o.action.client_id, o.action) for o in applied],
+                skill_lines=_skill_lines(refreshes, copies),
                 pointer_plans=written,
                 applied=True,
                 repository_writes_held=(
@@ -2686,6 +2558,7 @@ def _adapters_sync(context: _Context, arguments: argparse.Namespace) -> int:
 
     context.reporter.emit(
         {
+            **_skills_payload(refreshes, copies),
             "planned": [
                 {"client": client, "name": a.name, "kind": str(a.kind), "reason": a.reason}
                 for client, a in actions
@@ -2701,27 +2574,63 @@ def _adapters_sync(context: _Context, arguments: argparse.Namespace) -> int:
             ],
             "repositories_need": "--repositories",
         },
-        _sync_summary(actions, pointer_plans=pointer_plans, applied=False),
+        _sync_summary(
+            actions,
+            skill_lines=_skill_lines(refreshes, copies),
+            pointer_plans=pointer_plans,
+            applied=False,
+        ),
     )
     return EXIT_OK
+
+
+def _skills_payload(
+    refreshes: Sequence[SkillRefresh], copies: Sequence[SkillCopy]
+) -> dict[str, object]:
+    return {
+        "shipped": [
+            {"name": r.name, "state": r.state.value, "detail": r.detail} for r in refreshes
+        ],
+        "copies": [
+            {
+                "name": c.name,
+                "new": c.new,
+                "files": list(c.files),
+                "removed": list(c.removed),
+                "skipped": list(c.skipped),
+            }
+            for c in copies
+        ],
+    }
+
+
+def _skill_lines(refreshes: Sequence[SkillRefresh], copies: Sequence[SkillCopy]) -> list[str]:
+    lines = [f"  {'shared folder':<18} {'write':<9} {r.name}  [{r.detail}]" for r in refreshes]
+    for copy in copies:
+        lines.append(f"  {'vault copy':<18} {'new' if copy.new else 'update':<9} {copy.name}")
+        if copy.skipped:
+            lines.append(f"  {'':<18} {'':<9} not text, left out: {', '.join(copy.skipped)}")
+    return lines
 
 
 def _sync_summary(
     actions: list[tuple[str, Any]],
     *,
+    skill_lines: Sequence[str] = (),
     pointer_plans: Sequence[PointerPlan] = (),
     applied: bool,
     repository_writes_held: int = 0,
 ) -> str:
     interesting = [p for p in pointer_plans if applied or p.action is not PointerAction.NOOP]
+    actions = [(client, a) for client, a in actions if a.kind is not SyncActionKind.NOOP]
     held = (
         [f"not written: {repository_writes_held} repository file(s); add --repositories"]
         if repository_writes_held
         else []
     )
-    if not actions and not interesting:
+    if not actions and not interesting and not skill_lines:
         return "\n".join([("nothing changed" if applied else "nothing to do"), *held])
-    lines = ["changed:" if applied else "would change (run with --apply):"]
+    lines = ["changed:" if applied else "would change (run with --apply):", *skill_lines]
     lines.extend(f"  {client:<18} {a.kind:<9} {a.name}  [{a.reason}]" for client, a in actions)
     lines.extend(
         f"  {'repository':<18} {_pointer_kind(p):<9} {p.repository_root}/{p.relative}"
@@ -2755,7 +2664,7 @@ def _adapters_doctor(context: _Context, arguments: argparse.Namespace) -> int:
             "healthy": not actionable,
         },
         "\n".join(f"  {f.code:<18} {f.client_id:<18} {f.name} {f.detail}" for f in findings)
-        or "every installed client is in sync",
+        or "the vault has a current copy of every Skill, and every installed client is in sync",
     )
     return EXIT_FAILED if actionable else EXIT_OK
 
@@ -3417,12 +3326,13 @@ def _add_index_commands(commands: Any) -> None:
     search.set_defaults(handler=_search)
 
     skills = commands.add_parser(
-        "skills", help="keep the vault's Skills and Templates current with this build"
+        "skills", help="keep the shipped Skills and Templates current with this build"
     )
     skill_actions = skills.add_subparsers(dest="action", required=True)
 
     skill_status = skill_actions.add_parser(
-        "status", help="where each vault Skill and Template stands against the shipped one"
+        "status",
+        help="where each shipped Skill and Template stands, and which Skills the vault lacks",
     )
     skill_status.set_defaults(handler=_skills_status)
 
@@ -3438,7 +3348,7 @@ def _add_index_commands(commands: Any) -> None:
     skill_refresh.set_defaults(handler=_skills_refresh)
 
     new = skill_actions.add_parser(
-        "new", help="start a Skill of our own from the template, with its provenance"
+        "new", help="start a Skill of our own in the shared Skills folder, from the template"
     )
     new.add_argument("name", help="lowercase, digits and hyphens; it becomes the directory")
     new.add_argument(
@@ -3447,20 +3357,6 @@ def _add_index_commands(commands: Any) -> None:
         help="one sentence a client lists, saying what it does and when to use it",
     )
     new.set_defaults(handler=_skills_new)
-
-    adopt = skill_actions.add_parser(
-        "adopt",
-        help="bring a Skill one client has into the vault, so every client gets it",
-    )
-    adopt.add_argument("client", help="the client that has it, as `adapters list` names it")
-    adopt.add_argument("name", help="the Skill's directory name in that client")
-    adopt.add_argument(
-        "--plugin", help="the plugin carrying it, as `skills status` names it, for a plugin's Skill"
-    )
-    adopt.add_argument(
-        "--apply", action="store_true", help="actually adopt; without it nothing is touched"
-    )
-    adopt.set_defaults(handler=_skills_adopt)
 
     provenance = skill_actions.add_parser(
         "provenance", help="where vendored Skills and agents came from (core/02 section 21.21)"
@@ -3487,18 +3383,21 @@ def _add_index_commands(commands: Any) -> None:
     )
     recording.set_defaults(handler=_skills_provenance_record)
 
-    adapters = commands.add_parser("adapters", help="deploy Skills to agent clients")
+    adapters = commands.add_parser(
+        "adapters", help="copy shared Skills into the vault and deploy agents to clients"
+    )
     adapter_actions = adapters.add_subparsers(dest="action", required=True)
 
     listing = adapter_actions.add_parser("list", help="which clients this machine has")
     listing.set_defaults(handler=_adapters_list)
 
-    sync = adapter_actions.add_parser("sync", help="show what deployment would change")
+    sync = adapter_actions.add_parser("sync", help="show what syncing would change")
     sync.add_argument("--client", help="just this client")
     sync.add_argument(
         "--apply",
         action="store_true",
-        help="deploy to agent clients; without it nothing is touched",
+        help="write the shipped Skills, copy Skills into the vault and deploy agents; "
+        "without it nothing is touched",
     )
     sync.add_argument(
         "--repositories",

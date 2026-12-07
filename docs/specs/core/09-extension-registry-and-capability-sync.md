@@ -214,29 +214,9 @@ Do not automatically extract without review.
 
 # 8. Skill Marketplace / External Installation Workflow
 
-Example:
+A Skill a provider's plugin carries is the plugin's (`provider_native`) and stays in that provider.
 
-```text
-user installs Claude marketplace plugin
-       ↓
-provider owns it
-       ↓
-Never4gA may discover/register it
-       ↓
-user chooses "adopt portable components"
-       ↓
-review:
-  Skill source
-  scripts
-  license
-  MCP definitions
-  dependencies
-       ↓
-approved Skill copied into
-50_System/Skills/
-       ↓
-adapter sync to selected clients
-```
+A Skill the user wants every client to have is installed into the shared Skills folder (`core/04` §24), which every supported client reads. Never4gA copies it into the vault at the next sync and does nothing else with it.
 
 Installing in one provider does NOT automatically mean install everywhere.
 
@@ -325,9 +305,13 @@ Discovery output is local derived state.
 
 It does not automatically become canonical.
 
+For Skills, discovery is the shared folder: a Skill there whose vault copy is missing or out of date is listed by `adapters doctor` and `skills status`, as information.
+
 ---
 
 # 13. Adoption
+
+Skills are not adopted: installing one into the shared folder is the act, and the vault's copy is the record (`core/04` §24). Adoption applies to the other capability classes.
 
 Explicit adoption converts:
 

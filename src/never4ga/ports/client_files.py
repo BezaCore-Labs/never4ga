@@ -1,8 +1,9 @@
 """ClientFileStore -- the filesystem outside the vault.
 
-Every other store here addresses vault content. This one addresses a client's
-own configuration directory, which is somebody else's territory: Never4gA reads
-it to find out what is there, and writes only what it can prove it owns.
+Every other store here addresses vault content. This one addresses folders
+under the home directory: a client's own configuration, which is somebody
+else's territory and written only where Never4gA can prove it owns the file,
+and the shared Skills folder.
 
 It exists for the reason :class:`~never4ga.ports.vault_files.VaultFileStore`
 does -- so the sync engine is written against an interface and stays testable --
@@ -45,16 +46,8 @@ class ClientFileStore(Protocol):
         """
         ...
 
-    def write_tree(self, root: Path, files: Mapping[str, str]) -> None:
-        """Replace ``root`` with exactly these files."""
-        ...
-
     def write_file(self, path: Path, text: str) -> None:
         """Write one text file, creating its folder, and leave everything beside it."""
-        ...
-
-    def link_tree(self, root: Path, source: Path) -> None:
-        """Make ``root`` a link to ``source``."""
         ...
 
     def remove_tree(self, root: Path) -> None:

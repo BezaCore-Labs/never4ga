@@ -110,7 +110,7 @@ from never4ga.services.repository_pointers import (
     pointer_body,
 )
 from never4ga.services.skill_library import SkillLibrary, SkillState
-from never4ga.services.vendoring import VendoringService, provenance_path
+from never4ga.services.vendoring import SUBJECT_DIRECTORIES, VendoringService, provenance_path
 
 __all__ = ["Diagnosis", "Doctor", "Finding"]
 
@@ -300,10 +300,15 @@ class Doctor:
         # is exactly the case where the last subject going away takes the
         # finding with it.
         findings: list[Finding] = []
+        # Only records of material that can still carry one: a record left
+        # beside a Skill copy names something that is there, and is inert.
         recorded_paths = {
-            str(document.frontmatter.get("skill_path", ""))
+            path
             for document in concepts
             if document.frontmatter.get("type") == "skill_provenance"
+            and (path := str(document.frontmatter.get("skill_path", ""))).startswith(
+                tuple(f"{root}/" for root in SUBJECT_DIRECTORIES)
+            )
         }
         for subject in subjects:
             state = service.state_of(subject)
@@ -1103,53 +1108,41 @@ class Doctor:
         ]
 
     def _check_adapters(self) -> list[Finding]:
-        """Skills deployed to clients that no longer match the vault (section 21).
+        """The shared Skills folder and deployed agents, as `adapters doctor` sees them.
 
-        Section 24 lists "Agent adapters" and "Skill sync" among what `doctor`
-        reports. The detection lives in :meth:`AdapterService.diagnose`, behind
-        `adapters doctor`, and is reported here as well: a person asking what is
-        wrong should get one answer, and the section 22 scheduler can only
-        surface what `doctor` reports.
+        The detection lives in :meth:`AdapterService.diagnose` and is reported
+        here as well, so a person asking what is wrong gets one answer.
+        `adapters sync` stays the verb that fixes it.
 
-        `adapters doctor` keeps the detailed per-client view and `adapters sync`
-        keeps being the verb that fixes it. Only the reporting is shared.
-
-        **The two codes stay apart because the responses differ.** A Skill that
-        is stale or not deployed is fixed by `sync --apply`. A *collision* is a
-        Never4gA name already held by something Never4gA does not own, and
-        core/09 section 11 forbids overwriting it -- so its hint deliberately names no
-        command, which is also what keeps `repair` from treating it as
-        mechanical.
-
-        **A Skill that was never deployed is not drift.** The rule is *stale
-        adapter deployment*: something deployed that no longer matches. Never
-        having deployed is the state every new install starts in, and
-        `adapters sync` is how a person leaves it. Reporting it would open a
-        fresh vault with a warning per Skill per client, and a warning nobody
-        can clear teaches you to stop reading the ones you can.
-        `adapters doctor` still lists what is not deployed, because saying so
-        is its whole job.
-
-        A client that is not installed is not reported either. Not having Codex
-        on this machine is not a problem with the vault.
-
-        **A Skill a client has and the vault does not is reported**
-        (`core/09` section 12): it reaches that one client and no other, which
-        is the state the vault exists to prevent. Only one standing loose in a
-        client's skills directory, never one a plugin carries -- the plugin
-        owns that, and a warning nobody could clear without removing the
-        plugin is one nobody would read.
+        A Skill whose vault copy is missing or out of date is not reported
+        here: nothing is wrong meanwhile, and `adapters doctor` lists it. A
+        shipped Skill that is outdated is a warning, because agents are
+        reading the old text. A conflict names no command, because `core/09`
+        section 11 forbids overwriting what Never4gA does not own, which also
+        keeps `repair` from treating it as mechanical. A client that is not
+        installed, or an agent never deployed, is not a finding.
         """
         if self._adapters is None:
             return []
         findings: list[Finding] = []
         for finding in self._adapters:
-            where = f"{finding.name!r} on {finding.client_id}"
-            if finding.code == "collision":
+            if finding.code == "skill_is_outdated":
+                findings.append(
+                    Finding(
+                        "skill_is_outdated",
+                        f"the shipped Skill {finding.name!r} is out of date in the shared "
+                        f"Skills folder: {finding.detail}",
+                        Severity.WARNING,
+                        None,
+                        "run `never4ga adapters sync --apply`",
+                    )
+                )
+            elif finding.code == "collision":
                 findings.append(
                     Finding(
                         "adapter_collision",
-                        f"{where} collides with something Never4gA does not own: {finding.detail}",
+                        f"the agent {finding.name!r} on {finding.client_id} collides with "
+                        f"something Never4gA does not own: {finding.detail}",
                         Severity.WARNING,
                         None,
                         "decide who owns that name; core/09 section 11 forbids overwriting "
@@ -1160,25 +1153,11 @@ class Doctor:
                 findings.append(
                     Finding(
                         "stale_adapter_deployment",
-                        f"{where} does not match the vault: {finding.detail}",
+                        f"the agent {finding.name!r} on {finding.client_id} does not match "
+                        f"the vault: {finding.detail}",
                         Severity.WARNING,
                         None,
                         "run `never4ga adapters sync --apply`",
-                    )
-                )
-            elif finding.code == "outside_vault":
-                findings.append(
-                    Finding(
-                        "skill_outside_vault",
-                        f"{where} is not in the vault, so no other client has it "
-                        f"({finding.detail})",
-                        Severity.WARNING,
-                        None,
-                        # A choice, not a verb: adopting is a review
-                        # (`core/04` section 27), so `repair` must never run it.
-                        f"review it, then `never4ga skills adopt {finding.client_id} "
-                        f"{finding.name} --apply` brings it into the vault for every client; "
-                        "or remove it from the client if it is not wanted",
                     )
                 )
         return findings
@@ -1468,59 +1447,23 @@ class Doctor:
         return self._files.exists(VaultPath(segments))
 
     def _check_skills(self) -> list[Finding]:
-        """Canonical Skills the vault seeded and the product has since improved.
+        """Templates the vault seeded and the product has since improved.
 
-        `adapters doctor` compares clients against the vault and is right to
-        call a uniformly stale set "in sync" -- every copy matches its source.
-        The drift is one level up, between the vault and the build, and this is
-        where it becomes visible.
-
-        Reported, never repaired, like everything else here: refreshing a Skill
-        rewrites a file in a Git-backed vault the user may have opinions about.
+        Reported, never repaired here: refreshing rewrites a file in a
+        Git-backed vault the user may have opinions about. Shipped Skills live
+        in the shared Skills folder and are reported by :meth:`_check_adapters`.
         """
-        findings: list[Finding] = []
-        for status in SkillLibrary(self._files).status():
-            if status.state is not SkillState.OUTDATED:
-                continue
-            findings.append(
-                Finding(
-                    code="skill_is_outdated",
-                    # Version-to-version reads as a no-op when the versions
-                    # match, which is a real case: the body is what is compared,
-                    # not the version, and a finding phrased as "at 0.3.0; this
-                    # build ships 0.3.0" argues against itself.
-                    #
-                    # But `body_moved_on` alone is not that case. A deliberate
-                    # edit moves the body *and* bumps the version, and then the
-                    # two versions differ. Only say "both" when both is true.
-                    message=(
-                        f"the canonical Skill '{status.name}' no longer matches the text "
-                        f"this build ships (both at {status.shipped_version}; the version "
-                        "is not what changed)"
-                        if status.body_moved_on and status.vault_version == status.shipped_version
-                        else (
-                            f"the canonical Skill '{status.name}' is at "
-                            f"{status.vault_version}; this build ships "
-                            f"{status.shipped_version}"
-                        )
-                    ),
-                    severity=Severity.WARNING,
-                    path=VaultPath.parse(f"50_System/Skills/{status.name}/SKILL.md"),
-                    repair_hint="run `never4ga skills refresh --apply`",
-                )
-            )
-        findings.extend(
+        return [
             Finding(
                 code="template_is_outdated",
-                message=(f"the template '{status.name}' is not the one this build ships"),
+                message=f"the template '{status.name}' is not the one this build ships",
                 severity=Severity.WARNING,
                 path=VaultPath.parse(f"50_System/Templates/{status.name}"),
                 repair_hint="run `never4ga skills refresh --apply`",
             )
             for status in SkillLibrary(self._files).template_status()
             if status.state is SkillState.OUTDATED
-        )
-        return findings
+        ]
 
     def _check_connections(self, concepts: Sequence[StoredDocument]) -> list[Finding]:
         """Secrets that have reached the vault (core/03 section 16).

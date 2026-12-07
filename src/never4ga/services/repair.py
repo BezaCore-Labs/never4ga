@@ -19,7 +19,7 @@ carries a ``repair_hint``, and the hints come in two shapes:
 ```text
 index_is_stale       "run `never4ga index`"
 missing_directory    "run `never4ga init` to restore the canonical structure"
-skill_is_outdated    "run `never4ga skills refresh --apply`"
+template_is_outdated "run `never4ga skills refresh --apply`"
 
 broken_link          "fix the link, OR create the document it points at"
 closed_plan_is_open  "set its lifecycle to completed, OR to abandoned ..."
@@ -117,7 +117,6 @@ _REPAIRS: Final[dict[str, Action]] = {
     # The correct content is what this build ships, byte for byte. `refresh`
     # is called without `force`, so a Skill somebody edited is left alone and
     # goes on being reported -- which is the honest outcome, not a failure.
-    "skill_is_outdated": Action.REFRESH_LIBRARY,
     "template_is_outdated": Action.REFRESH_LIBRARY,
 }
 
@@ -135,7 +134,8 @@ _REPAIRS: Final[dict[str, Action]] = {
 #: `details/security-configuration.md` section 7.1 requires that the user invoked
 #: that command. Somebody who typed `repair` did not type `adapters sync`.
 #:
-#: ``stale_adapter_deployment`` -- the same argument, on a different filesystem.
+#: ``stale_adapter_deployment`` and ``skill_is_outdated`` -- the same argument,
+#: on a different filesystem.
 #: Its fix writes into a client's own directory under `$HOME`, not into the
 #: vault, and `core/09` section 11 governs what may be written there. Repair mends the
 #: vault; `adapters sync` mends what is deployed to clients. Two acts on two
@@ -153,6 +153,7 @@ _DELIBERATELY_EXCLUDED: Final = frozenset(
         "agent_files_not_ignored",
         "agent_file_beside_agents_md",
         "stale_adapter_deployment",
+        "skill_is_outdated",
         "untracked_document",
     }
 )
@@ -218,7 +219,7 @@ _DESCRIPTIONS: Final[dict[Action, str]] = {
     Action.REGENERATE_VIEWS: (
         "regenerate the views on each workspace dashboard (prose around them is left alone)"
     ),
-    Action.REFRESH_LIBRARY: "refresh the Skills and templates this build ships",
+    Action.REFRESH_LIBRARY: "refresh the templates this build ships",
     Action.REINDEX: "reindex the vault (derived state only; the vault is not written)",
 }
 

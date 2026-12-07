@@ -659,18 +659,14 @@ load 50,000 notes
 
 ---
 
-# 20. Canonical Skill Library
+# 20. Skill Library
 
-Canonical portable Skills live in:
-
-```text
-50_System/Skills/
-```
+Skills live in the shared Skills folder, `~/.agents/skills/`, and the vault keeps a copy of each in `50_System/Skills/` (section 24).
 
 Structure follows the open Agent Skills standard:
 
 ```text
-50_System/Skills/
+~/.agents/skills/
 └── code-review/
     ├── SKILL.md
     ├── scripts/
@@ -787,48 +783,45 @@ Never4gA manages exposure separately from ownership.
 
 # 24. Skill Distribution
 
-Canonical Skill:
+Skills live in one shared folder that every supported client reads:
+
+```text
+~/.agents/skills/code-review/
+```
+
+A client that reads the folder natively needs nothing. A client that reads only a folder of its own reads it through links the user keeps: a link of its whole Skills folder where nothing else writes there, one link per Skill where the client keeps Skills of its own beside them. Each harness's own Skills stay in its own folders.
+
+The vault keeps a copy of every Skill in the shared folder, as a reference:
 
 ```text
 Vault/50_System/Skills/code-review/
 ```
 
-Derived client copies may be:
+- `adapters sync --apply` copies a new Skill in and brings a changed one up to date from the folder;
+- nothing is deleted from the vault: a Skill removed from the folder stays there as a record;
+- hidden files, interpreter caches and files that are not text are left out;
+- the folder wins: an edit made to a vault copy is replaced at the next copy, and the earlier text is in the vault's Git history.
 
-```text
-~/.claude/skills/code-review/
-$HOME/.agents/skills/code-review/
-~/.gemini/antigravity-cli/skills/code-review/
-```
-
-These are generated deployment artifacts.
-
-They are not additional sources of truth.
-
-No symlink is required.
+Nothing records who wrote a Skill.
 
 ---
 
 # 25. Skill Synchronization Safety
 
-The sync engine MUST maintain an ownership manifest.
+Never4gA writes into the shared folder only the Skills it ships (section 32). Each records the hash of the body it was written from, so an edit is found by rehashing:
 
-For each generated destination it records:
+1. A shipped Skill that is missing, or untouched and outdated, is written.
+2. One that was edited, or cannot be proven untouched, is left alone and reported; an explicit `--force` replaces it.
+3. Support dry-run.
 
-- canonical source;
-- source hash;
-- deployed hash;
-- adapter;
-- deployment timestamp.
+What Never4gA deploys into a client's own folder (agent definitions) keeps an ownership manifest. For each destination it records the source, source hash, deployed hash, adapter and deployment timestamp, and:
 
-Rules:
-
-1. Never overwrite an unmanaged existing Skill directory.
+1. Never overwrite an unmanaged existing file.
 2. Detect name collisions.
-3. Never delete an unmanaged Skill.
-4. If a generated Skill was edited locally, do not destroy the edit silently.
+3. Never delete an unmanaged file.
+4. If a deployed file was edited locally, do not destroy the edit silently.
 5. Report drift and require reconciliation.
-6. Removed canonical Skills may only remove copies proven to be Never4gA-managed.
+6. Removed canonical sources may only remove copies proven to be Never4gA-managed.
 7. Support dry-run.
 
 ---
@@ -847,24 +840,14 @@ If a canonical Never4gA Skill name collides with a user/repo Skill:
 
 # 27. Skill Acquisition Policy
 
-Third-party Skills are treated as source code.
+A third-party Skill is installed into the shared folder by the user, by hand or with an installer, and updated the same way. Never4gA does not vendor, review or update it; the vault's copy records what was installed.
 
-Never4gA SHOULD NOT rely on one-click external installers as the canonical acquisition path.
+Third-party Skills are source code. Before installing one, the user SHOULD:
 
-For every adopted third-party Skill:
-
-1. identify source repository/author;
-2. inspect `SKILL.md`;
-3. inspect all scripts;
-4. inspect references/assets that influence behavior;
-5. identify license;
-6. identify network/system dependencies;
-7. identify commands/scripts the Skill can run;
-8. copy/vendor the approved source into the canonical Skill library;
-9. retain license/attribution;
-10. record origin/version/review metadata;
-11. test the Skill;
-12. only then expose it.
+1. identify its source and author;
+2. read `SKILL.md`, every script, and the references and assets that shape its behaviour;
+3. identify its licence;
+4. identify the network and system dependencies it needs and the commands it can run.
 
 ---
 
@@ -898,7 +881,7 @@ A Skill requiring a package/tool must document:
 
 # 29. Skill Source Classes
 
-Never4gA should track at least:
+A Skill's `metadata.never4ga-source` MAY say which of these it is. Never4gA sets it on the Skills it writes and does not track it for any other:
 
 ```text
 authored
@@ -918,7 +901,7 @@ Third-party Skill copied with minimal/no modification.
 
 Third-party Skill intentionally modified.
 
-Updates to vendored/forked Skills are deliberate review events, never silent remote pulls.
+Updates to vendored and forked Skills are the user's to make, as installing them was.
 
 ---
 

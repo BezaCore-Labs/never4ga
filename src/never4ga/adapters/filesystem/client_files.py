@@ -1,10 +1,8 @@
 """ClientFileStore over the real filesystem.
 
 Deliberately dull. The only judgement here is what counts as "not text": a
-binary file under a Skill directory is reported by name with empty content
-rather than skipped, because its presence is what decides whether a directory is
-ours to overwrite, and a store that silently omitted it would let sync overwrite
-something it had never seen.
+binary file is read as empty and named by `non_text_files`, so a caller can
+leave it out by name rather than write it as an empty file.
 """
 
 from __future__ import annotations
@@ -59,28 +57,9 @@ class FileSystemClientFileStore:
                 raise ClientFileStoreError(f"cannot read {path}: {error}") from error
         return tuple(found)
 
-    def write_tree(self, root: Path, files: Mapping[str, str]) -> None:
-        self.remove_tree(root)
-        for name, content in files.items():
-            target = root / name
-            target.parent.mkdir(parents=True, exist_ok=True, mode=_DIRECTORY_MODE)
-            target.write_text(content, encoding=_ENCODING)
-
     def write_file(self, path: Path, text: str) -> None:
         path.parent.mkdir(parents=True, exist_ok=True, mode=_DIRECTORY_MODE)
         path.write_text(text, encoding=_ENCODING)
-
-    def link_tree(self, root: Path, source: Path) -> None:
-        self.remove_tree(root)
-        root.parent.mkdir(parents=True, exist_ok=True, mode=_DIRECTORY_MODE)
-        try:
-            root.symlink_to(source, target_is_directory=True)
-        except OSError as error:
-            # Windows without developer mode, and any filesystem that has no
-            # links. The descriptor asked for something this machine cannot do.
-            raise ClientFileStoreError(
-                f'cannot link {root} to {source}: {error}; use deployment = "copy"'
-            ) from error
 
     def remove_tree(self, root: Path) -> None:
         if root.is_symlink() or root.is_file():

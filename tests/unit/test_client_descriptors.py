@@ -22,7 +22,7 @@ from never4ga.client_descriptors import (
     load_descriptors,
     shipped_descriptors,
 )
-from never4ga.domain.clients import ClientDescriptor, DeploymentMechanism
+from never4ga.domain.clients import ClientDescriptor
 
 MEASURED = "2026-08-24"
 
@@ -68,11 +68,6 @@ class TestTheShippedThree:
         # Adapter data goes stale. A descriptor that cannot say when it was last
         # checked cannot be revalidated on a schedule.
         assert all(d.measured_on == MEASURED for d in shipped_descriptors())
-
-    def test_deployment_is_copy_everywhere(self) -> None:
-        # Symlinks were measured to work on all three and are not the default:
-        # a symlinked Skill is a client writing into the Git-backed vault.
-        assert all(d.deployment is DeploymentMechanism.COPY for d in shipped_descriptors())
 
     def test_a_descriptor_is_data_on_disk_not_a_python_constant(self) -> None:
         assert SHIPPED_DIRECTORY.is_dir()
@@ -155,37 +150,11 @@ class TestAFourthClientIsARow:
     def test_no_vault_directory_is_just_the_shipped_set(self, tmp_path: Path) -> None:
         assert load_descriptors(tmp_path / "nothing-here") == shipped_descriptors()
 
-    def test_the_deployment_mechanism_is_the_descriptors_to_state(self, tmp_path: Path) -> None:
-        # Symlink is measured to work and stays opt-in, per client.
-        write(
-            tmp_path / "Integrations",
-            "cursor",
-            'client_id = "cursor"\n'
-            'title = "Cursor"\n'
-            'global_skills_path = "~/.cursor/skills"\n'
-            'deployment = "symlink"\n'
-            'measured_on = "2026-09-01"\n',
-        )
-        by_id = {d.client_id: d for d in load_descriptors(tmp_path / "Integrations")}
-        assert by_id["cursor"].deployment is DeploymentMechanism.SYMLINK
-
 
 class TestAMalformedDescriptorIsRefused:
     def test_a_missing_required_field_names_it(self, tmp_path: Path) -> None:
         write(tmp_path / "Integrations", "broken", 'client_id = "broken"\n')
         with pytest.raises(DescriptorError, match="global_skills_path"):
-            load_descriptors(tmp_path / "Integrations")
-
-    def test_an_unknown_deployment_mechanism_is_refused(self, tmp_path: Path) -> None:
-        write(
-            tmp_path / "Integrations",
-            "broken",
-            'client_id = "broken"\n'
-            'title = "Broken"\n'
-            'global_skills_path = "~/.broken/skills"\n'
-            'deployment = "telepathy"\n',
-        )
-        with pytest.raises(DescriptorError, match="telepathy"):
             load_descriptors(tmp_path / "Integrations")
 
     def test_unparseable_toml_names_the_file(self, tmp_path: Path) -> None:
@@ -207,55 +176,18 @@ class TestAMalformedDescriptorIsRefused:
             load_descriptors(tmp_path / "Integrations")
 
 
-class TestAPluginsIndex:
-    """A client whose plugins carry Skills says where it lists them (`core/09` section 7)."""
+class TestSkillDeploymentFieldsAreGone:
+    """No client is deployed Skills: every one reads the shared Skills folder."""
 
-    def test_only_claude_code_ships_one(self) -> None:
-        by_id = {d.client_id: d for d in shipped_descriptors()}
-        assert by_id["claude_code"].plugins_index_path == "~/.claude/plugins/installed_plugins.json"
-        assert by_id["claude_code"].plugins_index_key == "installPath"
-        assert by_id["claude_code"].plugin_skills_path == "skills"
-        assert by_id["codex_cli"].plugins_index_path is None
-        assert by_id["antigravity_cli"].plugins_index_path is None
-
-    def test_it_resolves_against_the_home_given(self, tmp_path: Path) -> None:
-        descriptor = ClientDescriptor(
-            client_id="probe",
-            title="Probe",
-            global_skills_path="~/.probe/skills",
-            plugins_index_path="~/.probe/plugins.json",
-            plugins_index_key="root",
-        )
-        assert descriptor.plugins_index(tmp_path) == tmp_path / ".probe" / "plugins.json"
-
-    def test_none_means_none(self, tmp_path: Path) -> None:
-        descriptor = ClientDescriptor("probe", "Probe", "~/.probe/skills")
-        assert descriptor.plugins_index(tmp_path) is None
-
-    def test_a_vault_descriptor_can_name_one(self, tmp_path: Path) -> None:
+    @pytest.mark.parametrize("field", ["deployment", "plugins_index_path", "plugin_skills_path"])
+    def test_a_descriptor_naming_one_is_refused(self, tmp_path: Path, field: str) -> None:
         write(
             tmp_path / "Integrations",
-            "probe",
-            'client_id = "probe"\n'
-            'title = "Probe"\n'
-            'global_skills_path = "~/.probe/skills"\n'
-            'plugins_index_path = "~/.probe/plugins.json"\n'
-            'plugins_index_key = "root"\n'
-            'plugin_skills_path = "capabilities/skills"\n',
+            "old",
+            'client_id = "old"\n'
+            'title = "Old"\n'
+            'global_skills_path = "~/.old/skills"\n'
+            f'{field} = "x"\n',
         )
-        by_id = {d.client_id: d for d in load_descriptors(tmp_path / "Integrations")}
-        assert by_id["probe"].plugins_index_key == "root"
-        assert by_id["probe"].plugin_skills_path == "capabilities/skills"
-
-    def test_an_index_without_its_key_is_refused(self, tmp_path: Path) -> None:
-        # An index whose entries cannot be read is a path that finds nothing.
-        write(
-            tmp_path / "Integrations",
-            "broken",
-            'client_id = "broken"\n'
-            'title = "Broken"\n'
-            'global_skills_path = "~/.broken/skills"\n'
-            'plugins_index_path = "~/.broken/plugins.json"\n',
-        )
-        with pytest.raises(DescriptorError, match="plugins_index_key"):
+        with pytest.raises(DescriptorError, match=field):
             load_descriptors(tmp_path / "Integrations")

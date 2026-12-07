@@ -27,21 +27,10 @@ __all__ = ["ClientDescriptor", "DeploymentMechanism"]
 
 
 class DeploymentMechanism(enum.StrEnum):
-    """How a canonical Skill reaches a client.
+    """How a deployed capability reached a client, as the ownership manifest records it.
 
-    Both work on all three shipped clients, and the default is ``COPY``
-    deliberately (`core/04` section 24: "no symlink is
-    required").
-
-    A symlinked Skill is a client writing into the Git-backed vault. An agent
-    editing what it takes to be its own Skill would rewrite the canonical copy
-    for every client at once, and a vault on an auto-commit timer would carry it
-    to every remote unreviewed. `core/04` section 25 rules 4 and 5 -- do not
-    destroy an edit silently, report drift and require reconciliation -- need
-    two copies to compare before they mean anything.
-
-    ``SYMLINK`` stays available because it works and because a user may
-    want the single-copy property knowing what it costs.
+    Agents are copied. ``SYMLINK`` stays readable so a manifest written by an
+    older release still loads.
     """
 
     COPY = "copy"
@@ -59,7 +48,8 @@ class ClientDescriptor:
 
     client_id: str
     title: str
-    #: Where this client looks for Skills available to every project.
+    #: Where this client looks for Skills available to every project, as
+    #: measured. Never4gA writes nothing there; it is reported by `adapters list`.
     global_skills_path: str
     #: Where it looks inside a repository, when it does. ``None`` means it has
     #: no per-workspace Skill location, which is a fact about the client rather
@@ -75,25 +65,10 @@ class ClientDescriptor:
     #: An agent is a single file, unlike a Skill, which is a directory. That is
     #: the client's layout and not a choice here.
     global_agents_path: str | None = None
-    #: Where this client lists the plugins installed in it, when its plugins
-    #: can carry Skills (`core/09` section 7). A JSON document, read only to
-    #: find each installed plugin's directory; a plugin's Skills are its own,
-    #: and Never4gA lists them and never writes there (section 6,
-    #: `provider_native`). ``None`` means the client has no such index.
-    #:
-    #: The index rather than a directory scan, because a client may keep a
-    #: plugin it offers but has not installed on disk beside one it has.
-    plugins_index_path: str | None = None
-    #: The key under which the index gives each installed plugin's directory.
-    #: Required when :attr:`plugins_index_path` is set.
-    plugins_index_key: str | None = None
-    #: Where an installed plugin keeps its Skills, relative to its directory.
-    plugin_skills_path: str = "skills"
     #: The file layout of a Skill. Every client measured so far uses the open
     #: Agent Skills `SKILL.md` (core/04 section 20), and the field exists so
     #: that a client which does not is describable rather than unsupportable.
     skill_format: str = "agent_skills"
-    deployment: DeploymentMechanism = DeploymentMechanism.COPY
     #: Any of these existing means the client is installed. Empty means the
     #: descriptor cannot tell, and nothing is ever deployed to it.
     detect_paths: tuple[str, ...] = field(default=())
@@ -156,12 +131,6 @@ class ClientDescriptor:
 
     def global_skills_directory(self, home: Path) -> Path:
         return self._resolve(self.global_skills_path, home)
-
-    def plugins_index(self, home: Path) -> Path | None:
-        """The plugins index, when this client describes one."""
-        if self.plugins_index_path is None:
-            return None
-        return self._resolve(self.plugins_index_path, home)
 
     @property
     def takes_agents(self) -> bool:
