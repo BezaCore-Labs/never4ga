@@ -1,38 +1,27 @@
 """`skills new`: a Skill we author, started from the template.
 
-The shape of a Skill we write should not depend on who is writing it. A Skill
-authored freehand into the vault has no provenance record, and `doctor` reports
-that as permanent drift. Here the record is written in the same act as the
-Skill, so there is no moment at which one exists without the other.
+It is written into the shared Skills folder, where every client reads it, and
+reaches the vault's copy at the next `adapters sync --apply` like any other
+Skill.
 
-The constraints, which are the point:
-
-- the template governs Skills *we* author. It is a generator, not a gate;
-- a third-party or vendored Skill is never reformatted to fit it. It arrives
-  in whatever shape its author chose and keeps it;
-- no validation may fail because a Skill does not match the template.
-  Nothing in `doctor`, `validate` or the gate treats conformance as a
-  requirement.
-
-So this module writes and never checks. The template is read from the vault,
-not from the product, so an edit to `50_System/Templates/skill.md` is honoured
-the way an edited concept template is (core/04 section 20); the shipped text
-is only the fallback for a vault that does not have it.
+The template governs Skills *we* author. It is a generator, not a gate: a
+Skill from anywhere else keeps whatever shape its author chose, and nothing in
+`doctor`, `validate` or the gate checks conformance. The template is read from
+the vault, so an edit to `50_System/Templates/skill.md` is honoured; the
+shipped text is the fallback for a vault without it.
 """
 
 from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Final
 
 from never4ga.domain.document import VaultPath
-from never4ga.domain.identity import ConceptId
-from never4ga.domain.vendoring import Origin, OriginKind
 from never4ga.errors import Never4gaError
+from never4ga.ports.client_files import ClientFileStore
 from never4ga.ports.vault_files import VaultFileStore
-from never4ga.services.adapters import SKILLS_DIRECTORY
-from never4ga.services.authoring import Clock, format_timestamp, utc_now
 from never4ga.services.scaffold import (
     SKILL_TEMPLATE,
     SKILL_TEMPLATE_FILENAME,
@@ -40,7 +29,6 @@ from never4ga.services.scaffold import (
     authored_skill,
 )
 from never4ga.services.skill_library import TEMPLATES_DIRECTORY
-from never4ga.services.vendoring import VendoringService
 
 __all__ = ["Authored", "SkillAuthor", "SkillAuthoringError", "is_skill_name"]
 
@@ -62,28 +50,19 @@ class SkillAuthoringError(Never4gaError):
 
 @dataclass(frozen=True, slots=True)
 class Authored:
-    """What `skills new` wrote: the Skill, and the record of where it came from."""
+    """What `skills new` wrote."""
 
     name: str
-    path: VaultPath
-    provenance: VaultPath
+    path: Path
 
 
 class SkillAuthor:
-    """Starts a Skill of ours from the vault's template, with its provenance."""
+    """Starts a Skill of ours in the shared Skills folder, from the vault's template."""
 
-    def __init__(
-        self,
-        files: VaultFileStore,
-        vendoring: VendoringService,
-        *,
-        actor: str,
-        now: Clock = utc_now,
-    ) -> None:
+    def __init__(self, files: VaultFileStore, shared: ClientFileStore, directory: Path) -> None:
         self._files = files
-        self._vendoring = vendoring
-        self._actor = actor
-        self._now = now
+        self._shared = shared
+        self._directory = directory
 
     def author(self, name: str, description: str) -> Authored:
         if not is_skill_name(name):
@@ -97,32 +76,16 @@ class SkillAuthor:
             )
         if not description.strip():
             raise SkillAuthoringError("a Skill needs a description; it is what a client lists")
-        subject = f"{SKILLS_DIRECTORY}/{name}"
-        directory = VaultPath.parse(subject)
-        if self._files.exists(directory) or self._files.is_directory(directory):
+        root = self._directory / name
+        if self._shared.exists(root):
             raise SkillAuthoringError(
-                f"{subject} already exists; a Skill is authored once and then edited in place"
+                f"{root} already exists; a Skill is authored once and then edited in place"
             )
-
-        text = authored_skill(name, description.strip(), template=self._template())
-        path = VaultPath.parse(f"{subject}/SKILL.md")
-        self._files.ensure_directory(directory)
-        self._files.write_text(path, text)
-
-        # The provenance record, in the same act. `authored` rather than
-        # `local`: written here is a different fact from copied from somewhere
-        # on this machine, and the two share a silence a reader could not
-        # tell apart.
-        record = self._vendoring.record(
-            subject, Origin(kind=OriginKind.AUTHORED, fetched_at=format_timestamp(self._now()))
+        path = root / "SKILL.md"
+        self._shared.write_file(
+            path, authored_skill(name, description.strip(), template=self._template())
         )
-        identity = ConceptId.new()
-        provenance = self._vendoring.write(
-            record,
-            concept_id=identity,
-            base=self._vendoring.base_frontmatter(record, concept_id=identity, actor=self._actor),
-        )
-        return Authored(name, path, provenance)
+        return Authored(name, path)
 
     def _template(self) -> str:
         """The vault's copy, and the shipped text only when there is none."""

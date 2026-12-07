@@ -25,7 +25,7 @@ from never4ga.services.vendoring import (
     provenance_path,
 )
 
-SUBJECT = f"{SKILLS_DIRECTORY}/borrowed"
+SUBJECT = f"{AGENTS_DIRECTORY}/borrowed"
 
 
 def fixed_clock() -> datetime:
@@ -48,13 +48,13 @@ def service(vault: Path) -> VendoringService:
 
 
 def vendor(vault: Path, name: str = "borrowed", **files: str) -> str:
-    directory = vault / SKILLS_DIRECTORY / name
+    directory = vault / AGENTS_DIRECTORY / name
     contents = files or {"SKILL_md": "# Borrowed\n"}
     for key, text in contents.items():
         path = directory / key.replace("__", "/").replace("_md", ".md").replace("_py", ".py")
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text)
-    return f"{SKILLS_DIRECTORY}/{name}"
+    return f"{AGENTS_DIRECTORY}/{name}"
 
 
 def an_origin() -> Origin:
@@ -71,15 +71,13 @@ def an_origin() -> Origin:
 
 
 class TestTheRecordLivesOutsideTheIsland:
-    """`50_System/Skills/` is not validated or indexed (core/02 section 3.3).
+    """`50_System/Agents/` is not validated or indexed (core/02 section 3.3).
 
-    A sidecar kept inside it would be invisible to `doctor` and to the index,
-    and whole-directory deployment would copy vault bookkeeping into all three
-    client trees.
+    A sidecar kept inside it would be invisible to `doctor` and to the index.
     """
 
     def test_it_sits_beside_the_system_manifest(self) -> None:
-        assert str(provenance_path(SUBJECT)) == "50_System/skill-provenance_borrowed.md"
+        assert str(provenance_path(SUBJECT)) == "50_System/agent-provenance_borrowed.md"
 
     def test_an_agent_record_is_distinguishable_from_a_skills(self) -> None:
         """A Skill and an agent may share a name; their records may not.
@@ -95,7 +93,7 @@ class TestTheRecordLivesOutsideTheIsland:
         )
 
     def test_the_record_is_not_inside_the_subject(self) -> None:
-        assert SKILLS_DIRECTORY not in str(provenance_path(SUBJECT))
+        assert AGENTS_DIRECTORY not in str(provenance_path(SUBJECT))
 
 
 class TestRecordingWhatArrived:
@@ -111,12 +109,12 @@ class TestRecordingWhatArrived:
     ) -> None:
         subject = vendor(vault, SKILL_md="# One\n", scripts__run_py="print(1)\n")
         before = service.record(subject, an_origin()).integrity.tree_digest
-        (vault / SKILLS_DIRECTORY / "borrowed" / "scripts" / "run.py").write_text("print(2)\n")
+        (vault / AGENTS_DIRECTORY / "borrowed" / "scripts" / "run.py").write_text("print(2)\n")
         assert service.record(subject, an_origin()).integrity.tree_digest != before
 
     def test_an_empty_subject_is_refused(self, vault: Path, service: VendoringService) -> None:
         with pytest.raises(ProvenanceError, match="no files"):
-            service.record(f"{SKILLS_DIRECTORY}/absent", an_origin())
+            service.record(f"{AGENTS_DIRECTORY}/absent", an_origin())
 
     def test_upstream_starts_unknown(self, vault: Path, service: VendoringService) -> None:
         """Never claim a check that has not happened."""
@@ -169,7 +167,7 @@ class TestDetectingWhichSideMoved:
         service.write(
             service.record(subject, an_origin()), concept_id=ConceptId.new(), base=_base()
         )
-        (vault / SKILLS_DIRECTORY / "borrowed" / "SKILL.md").write_text("# Edited\n")
+        (vault / AGENTS_DIRECTORY / "borrowed" / "SKILL.md").write_text("# Edited\n")
         assert service.state_of(subject).drift() is Drift.LOCAL
 
     def test_it_names_the_file_that_changed(self, vault: Path, service: VendoringService) -> None:
@@ -178,7 +176,7 @@ class TestDetectingWhichSideMoved:
         service.write(
             service.record(subject, an_origin()), concept_id=ConceptId.new(), base=_base()
         )
-        (vault / SKILLS_DIRECTORY / "borrowed" / "scripts" / "run.py").write_text("print(2)\n")
+        (vault / AGENTS_DIRECTORY / "borrowed" / "scripts" / "run.py").write_text("print(2)\n")
         assert service.state_of(subject).changed_files() == ("scripts/run.py",)
 
     def test_a_deleted_subject_leaves_a_record_pointing_at_nothing(
@@ -190,28 +188,21 @@ class TestDetectingWhichSideMoved:
         service.write(
             service.record(subject, an_origin()), concept_id=ConceptId.new(), base=_base()
         )
-        shutil.rmtree(vault / SKILLS_DIRECTORY / "borrowed")
+        shutil.rmtree(vault / AGENTS_DIRECTORY / "borrowed")
         assert service.state_of(subject).missing_record
 
 
 class TestFindingWhatCouldCarryARecord:
-    def test_it_finds_a_vendored_skill(self, vault: Path, service: VendoringService) -> None:
+    def test_it_finds_vendored_material(self, vault: Path, service: VendoringService) -> None:
         subject = vendor(vault)
         assert subject in service.subjects()
 
-    def test_it_looks_in_the_agents_island_too(
-        self, vault: Path, service: VendoringService
-    ) -> None:
-        agent = vault / AGENTS_DIRECTORY / "reviewer"
-        agent.mkdir(parents=True, exist_ok=True)
-        (agent / "reviewer.md").write_text("# Reviewer\n")
-        assert f"{AGENTS_DIRECTORY}/reviewer" in service.subjects()
-
-    def test_a_loose_file_in_the_root_is_not_a_subject(
-        self, vault: Path, service: VendoringService
-    ) -> None:
-        (vault / SKILLS_DIRECTORY / "stray.md").write_text("not a skill\n")
-        assert all(not s.endswith("stray.md") for s in service.subjects())
+    def test_a_skill_copy_is_not_a_subject(self, vault: Path, service: VendoringService) -> None:
+        """The vault keeps Skill copies as a reference; where one came from is not recorded."""
+        skill = vault / SKILLS_DIRECTORY / "copied"
+        skill.mkdir(parents=True)
+        (skill / "SKILL.md").write_text("# Copied\n")
+        assert not any(s.startswith(SKILLS_DIRECTORY) for s in service.subjects())
 
 
 class TestUnknownFieldsSurvive:
@@ -294,15 +285,25 @@ class TestDoctorReportsWhatTheVaultCannotAccountFor:
         vendor(vault)
         assert "skill_provenance_missing" in self._diagnose(vault)
 
-    def test_never4gas_own_skills_are_not_reported(self, vault: Path) -> None:
-        """The failure this must not cause.
-
-        `init` seeds eight Skills. They already carry provenance -- the seed
-        hash in their frontmatter for the shipped-to-vault hop -- so asking them
-        for a vendored record too would report eight findings on a brand new
-        vault and mean nothing by any of them.
-        """
+    def test_skill_copies_are_not_reported(self, vault: Path) -> None:
+        """`init` seeds Skill copies; none of them is asked where it came from."""
         assert "skill_provenance_missing" not in self._diagnose(vault)
+
+    def test_an_old_record_beside_a_skill_copy_is_not_reported(
+        self, vault: Path, service: VendoringService
+    ) -> None:
+        """A record a previous release wrote for a Skill names something still there."""
+        subject = vendor(vault)
+        service.write(
+            service.record(subject, an_origin()), concept_id=ConceptId.new(), base=_base()
+        )
+        record = vault / str(provenance_path(subject))
+        record.write_text(
+            record.read_text().replace(
+                f"{AGENTS_DIRECTORY}/borrowed", f"{SKILLS_DIRECTORY}/borrowed"
+            )
+        )
+        assert "skill_provenance_orphaned" not in self._diagnose(vault)
 
     def test_a_recorded_skill_is_not_reported(self, vault: Path, service: VendoringService) -> None:
         subject = vendor(vault)
@@ -318,7 +319,7 @@ class TestDoctorReportsWhatTheVaultCannotAccountFor:
         service.write(
             service.record(subject, an_origin()), concept_id=ConceptId.new(), base=_base()
         )
-        (vault / SKILLS_DIRECTORY / "borrowed" / "scripts" / "run.py").write_text("print(2)\n")
+        (vault / AGENTS_DIRECTORY / "borrowed" / "scripts" / "run.py").write_text("print(2)\n")
 
         findings = self._diagnose(vault)
         assert "skill_local_drift" in findings
@@ -333,7 +334,7 @@ class TestDoctorReportsWhatTheVaultCannotAccountFor:
         service.write(
             service.record(subject, an_origin()), concept_id=ConceptId.new(), base=_base()
         )
-        shutil.rmtree(vault / SKILLS_DIRECTORY / "borrowed")
+        shutil.rmtree(vault / AGENTS_DIRECTORY / "borrowed")
         assert "skill_provenance_orphaned" in self._diagnose(vault)
 
     def test_no_finding_claims_an_upstream_check_that_did_not_happen(
@@ -425,7 +426,7 @@ class TestDoctorReportsWhatTheVaultCannotAccountFor:
         service.write(
             service.record(subject, an_origin()), concept_id=ConceptId.new(), base=_base()
         )
-        (vault / SKILLS_DIRECTORY / "borrowed" / "scripts" / "run.py").write_text("print(2)\n")
+        (vault / AGENTS_DIRECTORY / "borrowed" / "scripts" / "run.py").write_text("print(2)\n")
 
         findings = self._diagnose(vault)
         assert "skill_local_drift" in findings
@@ -435,9 +436,8 @@ class TestDoctorReportsWhatTheVaultCannotAccountFor:
 class TestTheVendoringGate:
     """Hazardous text is refused before it is vendored.
 
-    A `doctor` finding arrives after the material is already in the vault and
-    already deployed to every client, and text that hides instructions from a
-    reviewer is worth stopping at the door.
+    A `doctor` finding arrives after the material is already in the vault, and
+    text that hides instructions from a reviewer is worth stopping at the door.
     """
 
     def test_a_tag_smuggled_instruction_is_refused(

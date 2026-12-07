@@ -20,6 +20,7 @@ sources:
 |---|---|---|---|
 | Global instruction | `~/.claude/CLAUDE.md` | `~/.codex/AGENTS.md` | `~/.gemini/GEMINI.md` |
 | Global Skill source | `~/.claude/skills/<skill>/SKILL.md` | `$HOME/.agents/skills/<skill>/SKILL.md` | `~/.gemini/config/skills/<skill>/SKILL.md` |
+| Reads the shared folder `~/.agents/skills` (`core/04` §24) | one link per Skill in `~/.claude/skills` | natively | `~/.gemini/config/skills` as a link to it |
 | Repo instruction | `AGENTS.md` natively from 2.1.277 when no `CLAUDE.md` is present; otherwise `CLAUDE.md` | `AGENTS.md` / override chain | `AGENTS.md` and `GEMINI.md`, combined |
 | Repo Skill | `.claude/skills/<skill>/` | `.agents/skills/<skill>/` | `.agents/skills/<skill>/` |
 | Skill format | `SKILL.md` | Agent Skills `SKILL.md` | Agent Skills `SKILL.md` |
@@ -99,10 +100,7 @@ Antigravity CLI documents its own layout in a bundled `agy-customizations` Skill
 
 It also has a third deployment mechanism the other two lack: a `skills.json` of the form `{"entries": [{"path": "<dir>"}]}` mounts an arbitrary directory of Skills. That is a per-client capability, not a portable one, and belongs in that client's descriptor rather than in the engine.
 
-### Why copy remains the default
+### Why the clients read one shared folder
 
-Symlinks work on all three, end to end — which `core/04` section 24 permits without requiring ("no symlink is required"). Deployment stays **copy** anyway, and symlink is an opt-in descriptor capability.
+Never4gA no longer deploys Skills to each client (`core/04` §24). Every client reads `~/.agents/skills`: Codex natively, Antigravity through its Skills folder as a link to it, Claude Code through one link per Skill, because the Claude desktop app writes its own Skills into `~/.claude/skills/synced`. The links are the user's configuration. The measurements above are why each link is where it is.
 
-A symlinked Skill is a client writing into the Git-backed vault. An agent editing what it thinks is its own Skill would rewrite the canonical copy for every client at once, and a vault on an auto-commit timer would carry it to every remote unreviewed. Section 25 rules 4 and 5 — do not destroy an edit silently, report drift and require reconciliation — need two copies to compare before they mean anything. Symlinks do not make that manifest unnecessary; they remove the containment it exists to provide.
-
-Copy also has no platform question. Symlinks on Windows need developer mode or elevation, and `core/05` section 7's platform abstraction exists so a second platform stays possible.

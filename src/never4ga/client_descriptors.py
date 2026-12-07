@@ -25,7 +25,7 @@ import tomllib
 from pathlib import Path
 from typing import Any, Final
 
-from never4ga.domain.clients import ClientDescriptor, DeploymentMechanism
+from never4ga.domain.clients import ClientDescriptor
 from never4ga.errors import Never4gaError
 
 __all__ = [
@@ -44,11 +44,7 @@ _REQUIRED: Final = ("client_id", "title", "global_skills_path")
 _OPTIONAL: Final = (
     "workspace_skills_path",
     "global_agents_path",
-    "plugins_index_path",
-    "plugins_index_key",
-    "plugin_skills_path",
     "skill_format",
-    "deployment",
     "detect_paths",
     "detect_command",
     "global_rules_path",
@@ -78,36 +74,13 @@ def parse_descriptor(data: dict[str, Any], source: str) -> ClientDescriptor:
             f"{source} declares {', '.join(unknown)}, which no descriptor field is called"
         )
 
-    raw_deployment = data.get("deployment", DeploymentMechanism.COPY.value)
-    try:
-        deployment = DeploymentMechanism(raw_deployment)
-    except ValueError as error:
-        allowed = ", ".join(mechanism.value for mechanism in DeploymentMechanism)
-        raise DescriptorError(
-            f"{source} asks for deployment {raw_deployment!r}; Never4gA can {allowed}"
-        ) from error
-
-    plugins_index_path = _text(data.get("plugins_index_path"))
-    plugins_index_key = _text(data.get("plugins_index_key"))
-    if plugins_index_path is not None and not plugins_index_key:
-        # An index whose entries cannot be read is a path that silently finds
-        # nothing, which is the failure the descriptor model exists to prevent.
-        raise DescriptorError(
-            f"{source} names a plugins_index_path without the plugins_index_key "
-            "that gives each plugin's directory"
-        )
-
     return ClientDescriptor(
         client_id=str(data["client_id"]),
         title=str(data["title"]),
         global_skills_path=str(data["global_skills_path"]),
         workspace_skills_path=_text(data.get("workspace_skills_path")),
         global_agents_path=_text(data.get("global_agents_path")),
-        plugins_index_path=plugins_index_path,
-        plugins_index_key=plugins_index_key,
-        plugin_skills_path=str(data.get("plugin_skills_path", "skills")),
         skill_format=str(data.get("skill_format", "agent_skills")),
-        deployment=deployment,
         detect_paths=tuple(str(item) for item in data.get("detect_paths", ())),
         detect_command=_text(data.get("detect_command")),
         mcp_add_arguments=_arguments(data.get("mcp_add_arguments")),

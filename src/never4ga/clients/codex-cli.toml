@@ -10,7 +10,6 @@ workspace_skills_path = ".agents/skills"
 global_rules_path = "~/.codex/AGENTS.md"
 detect_paths = ["~/.codex"]
 detect_command = "codex"
-deployment = "copy"
 measured_on = "2026-08-24"
 measured_version = "0.149.0"
 notes = "Reads a repository's AGENTS.md natively, with nothing written."

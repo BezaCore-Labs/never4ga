@@ -5,9 +5,9 @@ surface rather than about the engine: `sync` without `--apply` writes nothing,
 proven by hash, and `workspace mark` refuses to rewrite a marker it did not
 create.
 
-`HOME` is redirected by the autouse fixture in `conftest.py`, so a descriptor's
-`~/.claude/skills` resolves inside `tmp_path`. Nothing here can reach the real
-machine's clients.
+`HOME` is redirected by the autouse fixture in `conftest.py`, so
+`~/.agents/skills` and a descriptor's paths resolve inside `tmp_path`. Nothing
+here can reach the real machine's clients.
 """
 
 from __future__ import annotations
@@ -60,7 +60,10 @@ def run(vault: Path, capsys: pytest.CaptureFixture[str]) -> Run:
 
 @pytest.fixture
 def probe(vault: Path, home: Path, run: Run) -> Path:
-    """A vault with Skills, and one client described only by a TOML file."""
+    """A vault with an agent, and one client described only by a TOML file.
+
+    Returns the client's agents folder.
+    """
     run("init")
     integrations = vault / "50_System" / "Integrations"
     integrations.mkdir(parents=True, exist_ok=True)
@@ -68,12 +71,20 @@ def probe(vault: Path, home: Path, run: Run) -> Path:
         'client_id = "probe"\n'
         'title = "Probe"\n'
         'global_skills_path = "~/.probe/skills"\n'
+        'global_agents_path = "~/.probe/agents"\n'
         'detect_paths = ["~/.probe"]\n'
         'measured_on = "2026-08-25"\n',
         encoding="utf-8",
     )
+    (vault / "50_System" / "Agents").mkdir(parents=True, exist_ok=True)
+    (vault / "50_System" / "Agents" / "reviewer.md").write_text("# Reviewer\n", encoding="utf-8")
     (home / ".probe").mkdir(parents=True)
-    return home / ".probe" / "skills"
+    return home / ".probe" / "agents"
+
+
+@pytest.fixture
+def shared(home: Path) -> Path:
+    return home / ".agents" / "skills"
 
 
 def tree_digest(root: Path) -> str:
@@ -91,7 +102,6 @@ class TestAdaptersList:
         assert result.code == EXIT_OK
         by_id = {client["id"]: client for client in result.json["clients"]}
         assert by_id["probe"]["installed"] is True
-        assert by_id["probe"]["deployment"] == "copy"
 
     def test_a_vault_descriptor_appears_beside_the_shipped_ones(
         self, run: Run, probe: Path
@@ -101,22 +111,36 @@ class TestAdaptersList:
 
 
 class TestSyncWritesNothingWithoutApply:
-    def test_the_client_directory_is_untouched(self, run: Run, probe: Path, home: Path) -> None:
+    def test_home_and_vault_are_untouched(
+        self, run: Run, probe: Path, home: Path, vault: Path, shared: Path
+    ) -> None:
         # Proven by hash. core/04 section 7 step 4 makes dry-run opt-in; this
-        # inverts it, because the target is a user's home directory.
-        before = tree_digest(home)
+        # inverts it, because the targets are a user's home directory and vault.
+        (shared / "release-notes").mkdir(parents=True)
+        (shared / "release-notes" / "SKILL.md").write_text("# Notes\n", encoding="utf-8")
+        before = (tree_digest(home), tree_digest(vault))
         result = run("adapters", "sync", as_json=True)
         assert result.code == EXIT_OK
         assert result.json["planned"]
-        assert tree_digest(home) == before
+        assert [c["name"] for c in result.json["copies"]] == ["release-notes"]
+        assert len(result.json["shipped"]) == 8
+        assert (tree_digest(home), tree_digest(vault)) == before
+        assert "would change" in run("adapters", "sync").out
 
-    def test_apply_deploys(self, run: Run, probe: Path) -> None:
+    def test_apply_writes_the_shipped_skills_copies_them_and_deploys_agents(
+        self, run: Run, probe: Path, vault: Path, shared: Path
+    ) -> None:
+        (shared / "release-notes").mkdir(parents=True)
+        (shared / "release-notes" / "SKILL.md").write_text("# Notes\n", encoding="utf-8")
         assert run("adapters", "sync", "--apply", as_json=True).code == EXIT_OK
-        assert (probe / "never4ga-startup" / "SKILL.md").is_file()
+        assert (shared / "never4ga-startup" / "SKILL.md").is_file()
+        assert (vault / "50_System" / "Skills" / "release-notes" / "SKILL.md").is_file()
+        assert (probe / "reviewer.md").is_file()
+        assert run("adapters", "sync").out.startswith("nothing to do")
 
     def test_one_client_can_be_named(self, run: Run, probe: Path) -> None:
         run("adapters", "sync", "--client", "probe", "--apply")
-        assert (probe / "never4ga-doctor" / "SKILL.md").is_file()
+        assert (probe / "reviewer.md").is_file()
 
     def test_an_unknown_client_is_refused(self, run: Run, probe: Path) -> None:
         result = run("adapters", "sync", "--client", "nonesuch")
@@ -129,19 +153,30 @@ class TestAdaptersDoctor:
         run("adapters", "sync", "--apply")
         assert run("adapters", "doctor", as_json=True).code == EXIT_OK
 
+    def test_a_skill_not_yet_copied_is_listed_and_is_not_a_failure(
+        self, run: Run, probe: Path, shared: Path
+    ) -> None:
+        run("adapters", "sync", "--apply")
+        (shared / "release-notes").mkdir(parents=True)
+        (shared / "release-notes" / "SKILL.md").write_text("# Notes\n", encoding="utf-8")
+        result = run("adapters", "doctor", as_json=True)
+        assert result.code == EXIT_OK
+        copies = [f for f in result.json["findings"] if f["code"] != "client_not_installed"]
+        assert [(f["code"], f["name"]) for f in copies] == [("not_copied", "release-notes")]
+
     def test_a_collision_is_reported_and_fails(self, run: Run, probe: Path) -> None:
-        (probe / "never4ga-doctor").mkdir(parents=True)
-        (probe / "never4ga-doctor" / "SKILL.md").write_text("mine", encoding="utf-8")
+        probe.mkdir(parents=True)
+        (probe / "reviewer.md").write_text("mine", encoding="utf-8")
         result = run("adapters", "doctor", as_json=True)
         assert result.code == EXIT_FAILED
         codes = {finding["code"] for finding in result.json["findings"]}
         assert "collision" in codes
 
-    def test_a_locally_edited_skill_is_named_as_such(self, run: Run, probe: Path) -> None:
+    def test_a_locally_edited_agent_is_named_as_such(self, run: Run, probe: Path) -> None:
         run("adapters", "sync", "--apply")
-        (probe / "never4ga-capture" / "SKILL.md").write_text("mine", encoding="utf-8")
+        (probe / "reviewer.md").write_text("mine", encoding="utf-8")
         findings = run("adapters", "doctor", as_json=True).json["findings"]
-        edited = [f for f in findings if f["name"] == "never4ga-capture"]
+        edited = [f for f in findings if f["name"] == "reviewer"]
         assert edited and edited[0]["detail"] == "locally_edited_generated_skill"
 
 
@@ -249,9 +284,11 @@ class TestWorkspaceMark:
 
 
 class TestSkillsNew:
-    """A Skill we author starts from the template, with its provenance."""
+    """A Skill we author starts from the template, in the shared Skills folder."""
 
-    def test_it_writes_the_skill_and_its_record(self, run: Run, probe: Path, vault: Path) -> None:
+    def test_it_writes_the_skill_and_sync_copies_it(
+        self, run: Run, probe: Path, vault: Path, shared: Path
+    ) -> None:
         result = run(
             "skills",
             "new",
@@ -261,17 +298,19 @@ class TestSkillsNew:
             as_json=True,
         )
         assert result.code == EXIT_OK
-        skill = vault / "50_System" / "Skills" / "release-notes" / "SKILL.md"
-        assert skill.is_file()
+        skill = shared / "release-notes" / "SKILL.md"
+        assert result.json["path"] == str(skill)
         assert "name: release-notes" in skill.read_text()
-        assert "tree_digest" in (vault / str(result.json["provenance"])).read_text()
+        run("adapters", "sync", "--apply")
+        assert (vault / "50_System" / "Skills" / "release-notes" / "SKILL.md").is_file()
 
     def test_the_vault_stays_healthy_and_the_skill_is_not_judged(
         self, run: Run, probe: Path
     ) -> None:
         # A generator, not a gate: nothing in `doctor` has an opinion about a
-        # Skill full of placeholders, and `skills status` does not list it.
+        # Skill full of placeholders, and it is not listed as a shipped one.
         run("skills", "new", "release-notes", "--description", "Writes release notes.")
+        run("adapters", "sync", "--apply")
         assert run("index").code == EXIT_OK
         assert run("doctor", as_json=True).json["healthy"] is True
         listed = {s["name"] for s in run("skills", "status", as_json=True).json["skills"]}
@@ -284,80 +323,15 @@ class TestSkillsNew:
         assert "already exists" in (again.out + again.err)
 
 
-def stray_skill(skills: Path, name: str) -> Path:
-    """A Skill put into a client by hand, as an installer would."""
-    directory = skills / name
-    (directory / "scripts").mkdir(parents=True)
-    (directory / "SKILL.md").write_text(
-        f"---\nname: {name}\ndescription: Tidies things. Use when asked.\nlicense: MIT\n---\n"
-        "# Tidy\n",
-        encoding="utf-8",
-    )
-    (directory / "scripts" / "tidy.py").write_text("print('tidy')\n", encoding="utf-8")
-    return directory
-
-
-@pytest.fixture
-def second(vault: Path, home: Path, probe: Path) -> Path:
-    """Another client, so a Skill adopted from one can be seen reaching the other."""
-    (vault / "50_System" / "Integrations" / "second.toml").write_text(
-        'client_id = "second"\n'
-        'title = "Second"\n'
-        'global_skills_path = "~/.second/skills"\n'
-        'detect_paths = ["~/.second"]\n'
-        'measured_on = "2026-08-25"\n',
-        encoding="utf-8",
-    )
-    (home / ".second").mkdir(parents=True)
-    return home / ".second" / "skills"
-
-
-class TestSkillsOutsideTheVault:
-    def test_skills_status_lists_one_a_client_has(self, run: Run, probe: Path) -> None:
-        stray_skill(probe, "tidy-things")
+class TestSkillsStatus:
+    def test_it_lists_a_skill_not_yet_copied(self, run: Run, probe: Path, shared: Path) -> None:
+        (shared / "release-notes").mkdir(parents=True)
+        (shared / "release-notes" / "SKILL.md").write_text("# Notes\n", encoding="utf-8")
         result = run("skills", "status", as_json=True)
         assert result.code == EXIT_OK
-        assert [(s["client"], s["name"], s["plugin"]) for s in result.json["outside_vault"]] == [
-            ("probe", "tidy-things", None)
-        ]
-        assert "tidy-things" in run("skills", "status").out
+        assert result.json["not_copied"] == [{"name": "release-notes", "new": True}]
+        assert "release-notes" in run("skills", "status").out
 
-    def test_doctor_reports_it(self, run: Run, probe: Path) -> None:
-        stray_skill(probe, "tidy-things")
-        run("index")
-        result = run("doctor", as_json=True)
-        codes = {finding["code"] for finding in result.json["findings"]}
-        assert "skill_outside_vault" in codes
-
-    def test_adopt_without_apply_writes_nothing(
-        self, run: Run, probe: Path, vault: Path, home: Path
-    ) -> None:
-        stray_skill(probe, "tidy-things")
-        before = (tree_digest(vault), tree_digest(home))
-        result = run("skills", "adopt", "probe", "tidy-things", as_json=True)
-        assert result.code == EXIT_OK
-        assert result.json["applied"] is False
-        assert result.json["scripts"] == ["scripts/tidy.py"]
-        assert (tree_digest(vault), tree_digest(home)) == before
-        assert "read these before adopting" in run("skills", "adopt", "probe", "tidy-things").out
-
-    def test_adopted_and_synced_it_reaches_the_other_client(
-        self, run: Run, probe: Path, second: Path, vault: Path
-    ) -> None:
-        stray_skill(probe, "tidy-things")
-        adopted = run("skills", "adopt", "probe", "tidy-things", "--apply", as_json=True)
-        assert adopted.code == EXIT_OK
-        assert (vault / "50_System" / "Skills" / "tidy-things" / "scripts" / "tidy.py").is_file()
-        assert (vault / adopted.json["provenance"]).is_file()
-        assert run("adapters", "sync", "--apply", as_json=True).code == EXIT_OK
-        assert (second / "tidy-things" / "SKILL.md").is_file()
-        # The copy it came from is managed now, not a collision.
-        assert run("adapters", "doctor", as_json=True).code == EXIT_OK
-        assert run("skills", "status", as_json=True).json["outside_vault"] == []
-
-    def test_a_refusal_fails_and_writes_nothing(self, run: Run, probe: Path, vault: Path) -> None:
-        before = tree_digest(vault)
-        result = run("skills", "adopt", "probe", "not-there", "--apply", as_json=True)
-        assert result.code == EXIT_FAILED
-        assert "not-there" in result.err
-        assert tree_digest(vault) == before
+    def test_there_is_no_adopt_verb(self, run: Run, probe: Path) -> None:
+        with pytest.raises(SystemExit):
+            run("skills", "adopt", "probe", "anything")

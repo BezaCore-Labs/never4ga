@@ -15,7 +15,6 @@ workspace_skills_path = ".agents/skills"
 global_rules_path = "~/.gemini/GEMINI.md"
 detect_paths = ["~/.gemini/antigravity-cli"]
 detect_command = "agy"
-deployment = "copy"
 measured_on = "2026-08-24"
 measured_version = "1.1.19"
 notes = "Headless mode auto-denies any tool without a permissions.allow rule."

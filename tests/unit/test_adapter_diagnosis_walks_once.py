@@ -1,8 +1,8 @@
-"""One adapter diagnosis reads the vault's Skills once.
+"""One adapter diagnosis reads the vault's Skills and agents once.
 
-`diagnose` compares every installed client against the vault's Skills. That
-list belongs to the vault, not the client, and cannot change between clients,
-so it is read once and handed down rather than once per installed client.
+The Skill copies are compared against the shared folder, which belongs to no
+client, and the agents belong to the vault, not to the client they are
+compared against. Neither may be read once per installed client.
 
 The tests count reads rather than time them, for the reason
 `test_diagnosis_reads_the_vault_once.py` gives: a timing test measures the
@@ -50,6 +50,7 @@ def descriptor(client_id: str) -> ClientDescriptor:
         client_id=client_id,
         title=client_id.title(),
         global_skills_path=f"~/.{client_id}/skills",
+        global_agents_path=f"~/.{client_id}/agents",
         detect_paths=(f"~/.{client_id}",),
     )
 
@@ -66,14 +67,13 @@ def service(vault: Path, home: Path, tmp_path: Path, clients: int) -> AdapterSer
         DeploymentFile(tmp_path / f"state{clients}" / "deployments.json"),
         FileSystemClientFileStore(),
         home=home,
-        vault_root=vault,
     )
 
 
 def reads(
     monkeypatch: pytest.MonkeyPatch, built: AdapterService, *, name: str = "canonical_skills"
 ) -> int:
-    """How many times one `diagnose()` reads the vault's Skills."""
+    """How many times one `diagnose()` calls the named reader."""
     counted = {"n": 0}
     original = getattr(adapters_module, name)
 
@@ -86,33 +86,31 @@ def reads(
     return counted["n"]
 
 
-class TestTheSkillsAreReadOnce:
-    def test_one_installed_client_reads_them_once(
+class TestTheVaultIsReadOnce:
+    def test_the_skill_copies_are_read_once(
         self, vault: Path, home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        assert reads(monkeypatch, service(vault, home, tmp_path, 1)) == 1
+        assert reads(monkeypatch, service(vault, home, tmp_path, 4)) == 1
 
-    def test_four_installed_clients_still_read_them_once(
+    def test_four_installed_clients_read_the_agents_once(
         self, vault: Path, home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         # The cost of a diagnosis must not scale with how many agent clients
         # are installed on the machine.
-        assert reads(monkeypatch, service(vault, home, tmp_path, 4)) == 1
+        built = service(vault, home, tmp_path, 4)
+        assert reads(monkeypatch, built, name="canonical_agents") == 1
 
-    def test_no_installed_client_reads_them_at_all(
+    def test_no_installed_client_reads_the_agents_at_all(
         self, vault: Path, home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        # Nothing to compare against, so nothing to read. Hoisting the call out
-        # of the loop must not turn it into work a machine with no clients pays.
         built = AdapterService(
             [descriptor("absent")],
             FileSystemVaultFileStore(vault),
             DeploymentFile(tmp_path / "state-none" / "deployments.json"),
             FileSystemClientFileStore(),
             home=home,
-            vault_root=vault,
         )
-        assert reads(monkeypatch, built) == 0
+        assert reads(monkeypatch, built, name="canonical_agents") == 0
 
 
 class TestASessionPaysOnlyWhenAsked:

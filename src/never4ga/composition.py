@@ -405,7 +405,6 @@ def adapter_service(vault_root: Path, files: VaultFileStore) -> AdapterService:
         DeploymentFile(PlatformPaths.resolve().deployments_file),
         FileSystemClientFileStore(),
         home=Path.home(),
-        vault_root=vault_root,
     )
 
 

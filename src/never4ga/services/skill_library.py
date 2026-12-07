@@ -1,31 +1,17 @@
-"""Keeping a vault's canonical Skills current with the ones Never4gA ships.
+"""Keeping the Skills and Templates Never4gA ships current.
 
-`core/01` seeds `50_System/Skills/` at `init`, and `core/04` section 20 makes
-the vault canonical for a Skill so that a user edit is honoured exactly as an
-edited template is. This module is how an *improved* Skill reaches a vault that
-already exists. `VaultInitializer` writes "unless something is already there",
-so without it every vault keeps the text it was born with, and `adapters
-doctor`, which compares clients against the vault, reports that as healthy. A
-Skill that tells an agent to use a flag the product has since replaced is worse
-than a missing one: it is confidently wrong.
+A shipped Skill lives in the shared Skills folder with every other Skill, and
+a shipped template lives in `50_System/Templates/`. Either may have been edited
+by the person who uses it, so neither is overwritten on the strength of a
+version alone: each records the hash of the text it was written from, and "did
+somebody edit this?" is answered by rehashing.
 
-Section 25 states the ownership rules for the vault-to-client hop. This module
-applies the same ones to the shipped-to-vault hop, because the hazard is
-identical -- rule 1 and rule 4 (never destroy an edit), rule 5 (report drift
-rather than resolve it) and rule 7 (dry run).
+A shipped Skill keeps that hash in its own `metadata` block. A template cannot,
+because its frontmatter is copied into every note made from it, so its hashes
+live in a manifest beside the templates.
 
-**Section 25's mechanism does not carry over, and that is the design problem
-here.** It resolves ownership with a machine-local manifest, which works because
-a deployed copy belongs to one machine. A vault does not: it is the thing that
-travels, and a manifest on this laptop says nothing about the same vault cloned
-onto another. So provenance lives in the file. Each seeded Skill records the
-hash of the body it was seeded with, and "did somebody edit this?" is answered
-by rehashing rather than by remembering having written it.
-
-That leaves one honest gap: a Skill seeded without a hash cannot be *proven*
-untouched. Those report `UNKNOWN_PROVENANCE` and are
-never overwritten silently -- `--force` is the way through, and it is the user
-saying what Never4gA cannot know.
+A copy written before hashes were recorded cannot be proven untouched. It
+reports `UNKNOWN_PROVENANCE` and is never overwritten without `--force`.
 """
 
 from __future__ import annotations
@@ -39,10 +25,18 @@ from typing import Final
 from never4ga.domain.document import VaultPath
 from never4ga.layout import VaultRoot
 from never4ga.ports.vault_files import VaultFileStore
-from never4ga.services.adapters import SKILLS_DIRECTORY
-from never4ga.services.scaffold import SHIPPED_TEMPLATES, SKILLS, skill_body_hash
+from never4ga.services.scaffold import SHIPPED_TEMPLATES, skill_body_hash
 
-__all__ = ["SEED_MANIFEST", "SkillLibrary", "SkillRefresh", "SkillState", "SkillStatus"]
+__all__ = [
+    "SEED_MANIFEST",
+    "SkillLibrary",
+    "SkillRefresh",
+    "SkillState",
+    "SkillStatus",
+    "refresh_reason",
+    "skill_status",
+    "would_change",
+]
 
 _VERSION_KEY: Final = "never4ga-version"
 _SEED_KEY: Final = "never4ga-seed-hash"
@@ -110,38 +104,10 @@ class SkillRefresh:
 
 
 class SkillLibrary:
-    """Compares `50_System/Skills/` against the Skills this build ships."""
+    """Compares `50_System/Templates/` against the templates this build ships."""
 
     def __init__(self, files: VaultFileStore) -> None:
         self._files = files
-
-    def status(self) -> tuple[SkillStatus, ...]:
-        """Every shipped Skill and where the vault's copy stands. Reads only."""
-        return tuple(self._status_of(name, text) for name, text in sorted(SKILLS.items()))
-
-    def refresh(self, *, apply: bool, force: bool = False) -> tuple[SkillRefresh, ...]:
-        """Bring outdated Skills up to date.
-
-        Without `apply` this writes nothing and returns what it would do, which
-        is section 25 rule 7. `force` extends it to Skills whose provenance says
-        somebody may have edited them -- never the default, because the whole
-        point of recording a seed hash is to not have to guess.
-        """
-        changes: list[SkillRefresh] = []
-        for status in self.status():
-            if not self._would_change(status, force=force):
-                continue
-            if apply:
-                self._write(status.name)
-            changes.append(
-                SkillRefresh(
-                    name=status.name,
-                    state=status.state,
-                    applied=apply,
-                    detail=self._reason(status),
-                )
-            )
-        return tuple(changes)
 
     # -- templates --------------------------------------------------------
 
@@ -165,7 +131,7 @@ class SkillLibrary:
         changes: list[SkillRefresh] = []
         recorded = dict(self._manifest())
         for status in self.template_status():
-            if not self._would_change(status, force=force):
+            if not would_change(status, force=force):
                 continue
             if apply:
                 shipped = SHIPPED_TEMPLATES[status.name]
@@ -176,7 +142,7 @@ class SkillLibrary:
                     name=status.name,
                     state=status.state,
                     applied=apply,
-                    detail=self._reason(status),
+                    detail=refresh_reason(status),
                 )
             )
         if apply and changes:
@@ -223,72 +189,6 @@ class SkillLibrary:
             _manifest_path(), json.dumps(dict(sorted(recorded.items())), indent=2) + "\n"
         )
 
-    # -- internals --------------------------------------------------------
-
-    def _status_of(self, name: str, shipped: str) -> SkillStatus:
-        shipped_version = _metadata(shipped, _VERSION_KEY) or ""
-        text = self._files.read_text(_path(name))
-        if text is None:
-            return SkillStatus(name, SkillState.MISSING, None, shipped_version)
-
-        vault_version = _metadata(text, _VERSION_KEY)
-        seeded = _metadata(text, _SEED_KEY)
-        if seeded is None:
-            return SkillStatus(name, SkillState.UNKNOWN_PROVENANCE, vault_version, shipped_version)
-        if skill_body_hash(_body(text)) != seeded:
-            return SkillStatus(name, SkillState.EDITED, vault_version, shipped_version)
-        # The vault copy is untouched, so the only question left is whether the
-        # *product* moved. Ask the seed hash, not the version string: the seed
-        # records the body this copy was written from, so a shipped body that
-        # no longer hashes to it is a change this vault has never seen.
-        #
-        # Comparing versions alone would miss a corrected Skill shipped without a
-        # version bump, which would then report CURRENT permanently. Relying on
-        # an author to bump a version is exactly the assumption the seed hash
-        # exists to avoid. The version is kept as a second reason so a deliberate bump still
-        # refreshes a Skill whose body did not change.
-        moved_on = skill_body_hash(_body(shipped)) != seeded
-        state = (
-            SkillState.OUTDATED
-            if moved_on or vault_version != shipped_version
-            else SkillState.CURRENT
-        )
-        return SkillStatus(name, state, vault_version, shipped_version, body_moved_on=moved_on)
-
-    @staticmethod
-    def _would_change(status: SkillStatus, *, force: bool) -> bool:
-        if status.state in (SkillState.OUTDATED, SkillState.MISSING):
-            return True
-        return force and status.needs_a_person
-
-    @staticmethod
-    def _reason(status: SkillStatus) -> str:
-        match status.state:
-            case SkillState.MISSING:
-                return f"not in the vault; ships at {status.shipped_version}"
-            case SkillState.OUTDATED if status.body_moved_on:
-                version = (
-                    f"{status.vault_version} -> {status.shipped_version}"
-                    if status.vault_version != status.shipped_version
-                    else f"still {status.shipped_version}"
-                )
-                return f"the shipped text changed ({version})"
-            case SkillState.OUTDATED:
-                return f"{status.vault_version} -> {status.shipped_version}"
-            case SkillState.EDITED:
-                return "edited in the vault; replaced because --force was given"
-            case _:
-                return "provenance unknown; replaced because --force was given"
-
-    def _write(self, name: str) -> None:
-        path = _path(name)
-        self._files.ensure_directory(VaultPath(path.segments[:-1]))
-        self._files.write_text(path, SKILLS[name])
-
-
-def _path(name: str) -> VaultPath:
-    return VaultPath.parse(f"{SKILLS_DIRECTORY}/{name}/SKILL.md")
-
 
 def _metadata(text: str, key: str) -> str | None:
     """One `metadata:` value, read without a YAML codec.
@@ -334,3 +234,52 @@ def template_seed_manifest() -> str:
     """The manifest a fresh vault is seeded with, for `init` to write."""
     recorded = {name: skill_body_hash(text) for name, text in sorted(SHIPPED_TEMPLATES.items())}
     return json.dumps(recorded, indent=2) + "\n"
+
+
+def skill_status(name: str, shipped: str, present: str | None) -> SkillStatus:
+    """Where one copy of a shipped Skill stands against the text this build ships.
+
+    ``present`` is the copy's `SKILL.md`, or None when there is no copy.
+    """
+    shipped_version = _metadata(shipped, _VERSION_KEY) or ""
+    if present is None:
+        return SkillStatus(name, SkillState.MISSING, None, shipped_version)
+    version = _metadata(present, _VERSION_KEY)
+    seeded = _metadata(present, _SEED_KEY)
+    if seeded is None:
+        return SkillStatus(name, SkillState.UNKNOWN_PROVENANCE, version, shipped_version)
+    if skill_body_hash(_body(present)) != seeded:
+        return SkillStatus(name, SkillState.EDITED, version, shipped_version)
+    # Untouched, so the only question left is whether the product moved. The
+    # seed hash answers it: a shipped body that no longer hashes to it is a
+    # change this copy has never seen, whether or not the version was bumped.
+    # A bumped version alone still counts, for a deliberate bump.
+    moved_on = skill_body_hash(_body(shipped)) != seeded
+    state = SkillState.OUTDATED if moved_on or version != shipped_version else SkillState.CURRENT
+    return SkillStatus(name, state, version, shipped_version, body_moved_on=moved_on)
+
+
+def would_change(status: SkillStatus, *, force: bool) -> bool:
+    """Whether a refresh writes this one: always when missing or outdated, else only forced."""
+    if status.state in (SkillState.OUTDATED, SkillState.MISSING):
+        return True
+    return force and status.needs_a_person
+
+
+def refresh_reason(status: SkillStatus) -> str:
+    match status.state:
+        case SkillState.MISSING:
+            return f"not there yet; ships at {status.shipped_version}"
+        case SkillState.OUTDATED if status.body_moved_on:
+            version = (
+                f"{status.vault_version} -> {status.shipped_version}"
+                if status.vault_version != status.shipped_version
+                else f"still {status.shipped_version}"
+            )
+            return f"the shipped text changed ({version})"
+        case SkillState.OUTDATED:
+            return f"{status.vault_version} -> {status.shipped_version}"
+        case SkillState.EDITED:
+            return "edited; replaced because --force was given"
+        case _:
+            return "provenance unknown; replaced because --force was given"

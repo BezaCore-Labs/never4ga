@@ -11,7 +11,7 @@ hints fall into two shapes:
 ```text
 index_is_stale      "run `never4ga index`"
 missing_directory   "run `never4ga init` to restore the canonical structure"
-skill_is_outdated   "run `never4ga skills refresh --apply`"
+template_is_outdated "run `never4ga skills refresh --apply`"
 
 broken_link         "fix the link, OR create the document it points at"
 closed_plan_is_open "set its lifecycle to completed, OR to abandoned ..."
@@ -68,11 +68,13 @@ class TestWhatEarnsARepair:
         # restoring the structure is the whole fix.
         assert plan_for("inbox_scratchpad_missing").actions == (Action.RESTORE_STRUCTURE,)
 
-    def test_an_outdated_skill_is_repairable(self) -> None:
-        assert plan_for("skill_is_outdated").actions == (Action.REFRESH_LIBRARY,)
-
-    def test_an_outdated_template_is_the_same_action(self) -> None:
+    def test_an_outdated_template_is_repairable(self) -> None:
         assert plan_for("template_is_outdated").actions == (Action.REFRESH_LIBRARY,)
+
+    def test_an_outdated_shipped_skill_is_not(self) -> None:
+        # It lives in the shared Skills folder, outside the vault; `adapters
+        # sync` writes it, and somebody who typed `repair` did not type that.
+        assert plan_for("skill_is_outdated").actions == ()
 
 
 class TestWhatDoesNot:
@@ -172,7 +174,7 @@ class TestThePlanIsHonest:
         that reindexed first would leave the index stale again the moment it
         finished -- and `--apply` twice would then not be a no-op.
         """
-        plan = plan_for("index_is_stale", "skill_is_outdated", "missing_directory")
+        plan = plan_for("index_is_stale", "template_is_outdated", "missing_directory")
         assert plan.actions == (
             Action.RESTORE_STRUCTURE,
             Action.REFRESH_LIBRARY,

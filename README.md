@@ -80,9 +80,18 @@ never4ga index
 **2. Connect your agents** to Claude Code, Codex or Antigravity, whichever you have installed. The Code tab in the Claude desktop app runs Claude Code, so it is connected the same way:
 
 ```bash
-never4ga adapters sync --apply     # the Skills, into each agent
+never4ga adapters sync --apply     # the Skills, into ~/.agents/skills
 never4ga adapters mcp --apply      # the MCP server, so agents can call Never4gA directly
 ```
+
+Every agent reads its Skills from one folder, `~/.agents/skills`, and the vault keeps a copy of each Skill there for reference. Codex reads that folder as it is. Claude Code and Antigravity each read a folder of their own, so link them to it once:
+
+```bash
+ln -s ~/.agents/skills ~/.gemini/config/skills                            # Antigravity
+mkdir -p ~/.claude/skills && ln -s ~/.agents/skills/*/ ~/.claude/skills/  # Claude Code
+```
+
+Claude Code takes one link per Skill, so run its line again after adding a Skill. The Antigravity line needs `~/.gemini/config/skills` not to exist yet.
 
 **3. Attach a project.** Give the repository a workspace in your vault, and tell the agents working there to ask Never4gA for context:
 

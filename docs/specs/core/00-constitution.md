@@ -38,6 +38,7 @@ sources:
 22. **Skills define reusable procedures; project knowledge lives elsewhere.**
 23. **Skills should be portable and understandable by the user.**
 24. **Third-party skills may be adopted, but not as opaque unmanaged dependencies.**
+    A Skill the user installs into the shared Skills folder is the user's choice, not a dependency of Never4gA's; the vault keeps a copy of it as a record (ADR-0056).
 25. **Software repositories remain separate from the vault.**
 26. **External repos may be mapped to workspaces and optionally indexed.**
 27. **The core must not proxy model inference or require per-token API use merely to access subscribed AI tools.**

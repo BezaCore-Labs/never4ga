@@ -36,7 +36,7 @@ from never4ga.layout import VaultRoot
 from never4ga.ports.document_store import DocumentStore
 from never4ga.ports.vault_files import VaultFileStore
 from never4ga.schema.vocabulary import SCHEMA_VERSION
-from never4ga.services.adapters import AGENTS_DIRECTORY, SKILLS_DIRECTORY
+from never4ga.services.adapters import AGENTS_DIRECTORY
 from never4ga.services.authoring import Clock, format_timestamp, utc_now
 
 __all__ = [
@@ -47,10 +47,11 @@ __all__ = [
     "provenance_path",
 ]
 
-#: Where vendored material may live. Both are declared foreign-format
-#: (`core/02` section 3.3), which is exactly why their provenance cannot be
-#: kept inside them.
-SUBJECT_DIRECTORIES: Final = (SKILLS_DIRECTORY, AGENTS_DIRECTORY)
+#: Where vendored material may live. Declared foreign-format (`core/02`
+#: section 3.3), which is why its provenance cannot be kept inside it. Skills
+#: are not here: the vault keeps a copy of each one in the shared Skills
+#: folder as a reference, and where a Skill came from is not recorded.
+SUBJECT_DIRECTORIES: Final = (AGENTS_DIRECTORY,)
 
 _TYPE: Final = "skill_provenance"
 
