@@ -16,7 +16,9 @@ path, the fix is an edit rather than a release.
 
 Every field is checked and an unregistered one is an error rather than an
 ignored line: a typo in a descriptor is a path that silently does nothing, which
-is the exact failure the descriptor model exists to prevent.
+is the exact failure the descriptor model exists to prevent. The exception is a
+field an earlier release read and this one does not: it is ignored, so a vault
+descriptor written for that release keeps loading.
 """
 
 from __future__ import annotations
@@ -57,6 +59,15 @@ _OPTIONAL: Final = (
     "notes",
 )
 
+#: Fields earlier releases read for deploying Skills into each client. Every
+#: client now reads the shared Skills folder (`core/04` section 24).
+_RETIRED: Final = (
+    "deployment",
+    "plugins_index_path",
+    "plugins_index_key",
+    "plugin_skills_path",
+)
+
 
 class DescriptorError(Never4gaError):
     """A client descriptor could not be read as written."""
@@ -68,7 +79,7 @@ def parse_descriptor(data: dict[str, Any], source: str) -> ClientDescriptor:
     if missing:
         raise DescriptorError(f"{source} is missing {', '.join(missing)}")
 
-    unknown = sorted(set(data) - set(_REQUIRED) - set(_OPTIONAL))
+    unknown = sorted(set(data) - set(_REQUIRED) - set(_OPTIONAL) - set(_RETIRED))
     if unknown:
         raise DescriptorError(
             f"{source} declares {', '.join(unknown)}, which no descriptor field is called"
