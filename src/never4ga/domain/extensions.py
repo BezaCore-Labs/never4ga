@@ -13,7 +13,7 @@ is a construction-time error rather than a destructive sync.
 from __future__ import annotations
 
 import enum
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from types import MappingProxyType
 
@@ -273,6 +273,7 @@ def plan_capability_sync(
     client_id: str,
     records: Sequence[ExtensionRecord],
     discovered: Sequence[DiscoveredCapability],
+    deployed: Collection[str] = (),
 ) -> SyncPlan:
     """What a sync would do, as a pure function of what is registered and found.
 
@@ -284,6 +285,12 @@ def plan_capability_sync(
     Conservative by construction. Anything Never4gA cannot prove it owns is
     preserved untouched, and a name clash becomes a conflict for a human rather
     than an overwrite.
+
+    A capability with no record left is one removed from the vault. `core/04`
+    section 25 rule 6 lets it take only the copies proven to be Never4gA's: an
+    owned copy is removed, and a name in ``deployed`` -- what the ownership
+    manifest says was deployed to this client -- that is no longer found is
+    removed too, so its manifest entry is dropped rather than kept forever.
     """
     found = {item.name: item for item in discovered if item.client_id == client_id}
     actions: list[SyncAction] = []
@@ -294,6 +301,19 @@ def plan_capability_sync(
         if action is not None:
             actions.append(action)
             planned.add(record.capability_id)
+
+    known = {record.capability_id for record in records}
+    retired = {name for name, item in found.items() if item.is_never4ga_owned}
+    retired |= set(deployed) - set(found)
+    actions.extend(
+        SyncAction(
+            kind=SyncActionKind.REMOVE,
+            client_id=client_id,
+            name=name,
+            reason="removed_from_vault",
+        )
+        for name in sorted(retired - known)
+    )
 
     # Everything else installed in the client stays exactly as it is.
     # core/09 section 11: sync never deletes an unmanaged capability.
