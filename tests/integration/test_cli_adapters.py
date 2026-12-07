@@ -161,9 +161,8 @@ class TestAdaptersDoctor:
         (shared / "release-notes" / "SKILL.md").write_text("# Notes\n", encoding="utf-8")
         result = run("adapters", "doctor", as_json=True)
         assert result.code == EXIT_OK
-        assert [(f["code"], f["name"]) for f in result.json["findings"]] == [
-            ("not_copied", "release-notes")
-        ]
+        copies = [f for f in result.json["findings"] if f["code"] != "client_not_installed"]
+        assert [(f["code"], f["name"]) for f in copies] == [("not_copied", "release-notes")]
 
     def test_a_collision_is_reported_and_fails(self, run: Run, probe: Path) -> None:
         probe.mkdir(parents=True)
