@@ -48,6 +48,7 @@ _SUBSTITUTIONS: Final = {
     "<what it was about>": "the thing it was about",
     "<id>": "01a054b9-e2b1-72a5-a8d1-37991afc72d1",
     "<workspace-id>": "01a03428-7d75-703a-8b55-58b8d820bbb6",
+    "<area-id>": "01a252e0-4368-765a-ad6c-2457c9a8ce35",
     "<type>": "note",
     "<title>": "A Title",
     "<terms>": "some words",

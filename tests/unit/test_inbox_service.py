@@ -219,9 +219,9 @@ class TestADestinationThatWillNeverBeSeenAgain:
     """Existing is not the same as resurfacing.
 
     The Inbox exists so things are not forgotten, so an item may only leave for
-    a place that will bring it back. The goal lane queries by
-    ``workspace_ids``, so an area-scoped goal reaches no pack and would be
-    found only by someone who already remembers it.
+    a place that will bring it back. The goal lane queries by scope, a
+    workspace's or a life area's, so a goal naming neither reaches no pack and
+    would be found only by someone who already remembers it.
 
     The check is narrow, because classification stays off the mechanical path
     (core/07 section 1) and this verb must not guess what an item should have
@@ -262,21 +262,32 @@ class TestADestinationThatWillNeverBeSeenAgain:
         )
         return concept_id
 
-    def test_an_area_scoped_goal_reaches_no_lane_so_the_item_stays(
+    def test_a_goal_naming_no_scope_reaches_no_lane_so_the_item_stays(
         self, inbox: InboxService, files: InMemoryVaultFileStore, documents: InMemoryDocumentStore
     ) -> None:
         path = capture(files)
-        goal = self._goal(documents, "20_Life/Education/reading-plan.md", area=ConceptId.new())
+        goal = self._goal(documents, "20_Life/Education/reading-plan.md")
         with pytest.raises(InboxError) as raised:
             inbox.resolve(path, concept=goal)
         assert "will not resurface" in str(raised.value)
         assert files.exists(path)
 
+    def test_an_area_scoped_goal_reaches_the_area_s_pack(
+        self, inbox: InboxService, files: InMemoryVaultFileStore, documents: InMemoryDocumentStore
+    ) -> None:
+        # A startup scoped to the area carries the area's own open goals
+        # (core/07 section 10), as a workspace's pack carries its own.
+        path = capture(files)
+        goal = self._goal(documents, "20_Life/Education/reading-plan.md", area=ConceptId.new())
+        resolved = inbox.resolve(path, concept=goal)
+        assert resolved.became == str(goal)
+        assert not files.exists(path)
+
     def test_the_refusal_names_the_type_and_the_path(
         self, inbox: InboxService, files: InMemoryVaultFileStore, documents: InMemoryDocumentStore
     ) -> None:
         path = capture(files)
-        goal = self._goal(documents, "20_Life/Education/reading-plan.md", area=ConceptId.new())
+        goal = self._goal(documents, "20_Life/Education/reading-plan.md")
         with pytest.raises(InboxError) as raised:
             inbox.resolve(path, concept=goal)
         message = str(raised.value)
@@ -375,7 +386,6 @@ class TestTheRefusalExplainsItself:
                     "title": "A goal",
                     "created_at": "2026-09-02T12:00:00Z",
                     "lifecycle": "proposed",
-                    "area": str(ConceptId.new()),
                 },
                 body="# A goal\n",
             )

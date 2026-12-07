@@ -43,6 +43,7 @@ from never4ga.layout import (
 from never4ga.ports.document_store import DocumentStore
 from never4ga.ports.session_store import SessionStore
 from never4ga.ports.vault_files import VaultFileStore
+from never4ga.schema import AREA_SCOPE_FIELD
 from never4ga.services.scaffold import INBOX_SCRATCHPAD
 
 __all__ = ["InboxError", "InboxService", "Resolved", "ScratchLine"]
@@ -341,7 +342,15 @@ def _why_it_will_not_resurface(document: StoredDocument) -> str | None:
     if concept_type not in WORKSPACE_SCOPED_PACK_TYPES:
         # Reference material, and reachable the way reference material is.
         return None
-    if not str(document.frontmatter.get("workspace", "")).strip():
-        scope = "an area" if document.path.root == VaultRoot.LIFE.value else "no workspace"
-        return f"the {concept_type} lane queries by workspace and this one names {scope}"
-    return None
+    # A lane matches a document by its scope: the workspace it names, or the
+    # life area (core/02 section 16.3), whose own pack carries what the area
+    # owns (core/07 section 10). One naming neither is matched by nothing.
+    if any(
+        str(document.frontmatter.get(scope, "")).strip()
+        for scope in ("workspace", AREA_SCOPE_FIELD)
+    ):
+        return None
+    return (
+        f"the {concept_type} lane queries by scope and this one names neither a "
+        "workspace nor a life area"
+    )

@@ -28,6 +28,7 @@ __all__ = [
     "BOOLEAN_FIELDS",
     "DATE_FIELDS",
     "DOMAIN_VALUES",
+    "FINISHED_WORKSPACE_LIFECYCLES",
     "INTEGER_FIELDS",
     "KNOWN_PROFILES",
     "LIST_VALUED_FIELDS",
@@ -150,6 +151,10 @@ WORKSPACE_TYPE_VALUES: Final = (
     "ministry",
     "operations",
 )
+
+#: The workspace lifecycles that mean its work is over (core/03 section 5.1):
+#: a workspace is live unless it carries one of these or is archived.
+FINISHED_WORKSPACE_LIFECYCLES: Final = frozenset({"completed", "cancelled", "retired"})
 
 #: The Domain Registry of core/02 section 9.1 is a vault artefact the user
 #: curates, so v0.1 ships the handful of domains the specifications themselves

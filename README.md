@@ -104,6 +104,8 @@ never4ga adapters sync --apply --repositories
 
 `--repositories` writes a small pointer file into the mapped repository, ignored by Git, that tells an agent to start from Never4gA. Without it, `adapters sync --apply` only updates the agents themselves.
 
+A directory that is not a repository can be mapped too: `never4ga workspace map <workspace-id> --folder <path>` for a folder that holds several repositories or documents kept outside Git, and `never4ga life-area map <area-id> --folder <path>` for a life area. A session started there gets that workspace's or area's pack. Nothing is written into a plain folder, and a repository inside one keeps its own mapping.
+
 **4. Start a session.** Open Claude Code (in a terminal or the Claude desktop app), Codex or Antigravity in that repository and work as usual. The agent runs the `never4ga-startup` Skill first, which hands it the project's context pack: what the project is, the rules it follows, what was decided, and what the last session left open.
 
 ### What your agents can do with it

@@ -408,6 +408,8 @@ The runtime resolves in this order:
 
 The user is never required to put Never4gA metadata in every Git repository.
 
+**Amended 2026-12-07.** Step 5, parent-directory mapping, is the *plain folder* mapping of §13. It applies only when the working directory is in no repository: the longest mapped folder containing it resolves. A repository inside a mapped folder resolves for itself through steps 2 to 4, and one those leave unresolved stays unresolved. It is never given the folder's workspace, because an unrelated clone placed there would then record its sessions against that workspace. The refusal names the folder and what it is mapped to.
+
 ---
 
 # 13. Local Repo Mapping Registry
@@ -428,6 +430,18 @@ Benefits:
 - works with private local paths;
 - works immediately;
 - can map several worktrees to the same workspace.
+
+**Amended 2026-12-07.** The registry also maps a *plain folder*: a directory that is not a repository and stands for a workspace, because it holds several repositories or holds documents kept outside Git.
+
+```text
+/path/to/folder
+    ↔
+Never4gA workspace UUID, or life area UUID
+```
+
+A folder inside a repository is refused, since resolution there goes by the repository, and so is a path with nothing at it. A workspace may have a folder and repositories beside it, each its own entry, and one folder can be forgotten without forgetting the rest. Nothing is written into a plain folder, neither a generated pointer nor an ignore block (`details/agent-instruction-layering.md`): an instruction file there would be read from every repository beneath it. A mapped folder that is no longer on the machine is reported by diagnosis.
+
+A folder may be mapped to a life area instead of a workspace. A session started there resolves to the area and receives the area's pack (`core/07` §10). The area is still a scope and never a workspace (`core/01` §7): it has no repository, takes a folder only, and is mapped by a verb of its own.
 
 ---
 

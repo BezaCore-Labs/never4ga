@@ -79,7 +79,14 @@ class PackCategory(enum.StrEnum):
     """
 
     WORKSPACE = "workspace"
+    #: The life area a startup resolved to, in the place a workspace's own
+    #: page takes. An area is a scope and never a workspace (core/01 section
+    #: 7), so its page is not labelled as one.
+    LIFE_AREA = "life_area"
     PARENT = "parent"
+    #: A workspace under the life area a pack is scoped to, named and never
+    #: carried: its state belongs to a session that starts in it.
+    CHILD = "child"
     #: The workspace's own orientation: core/03 section 5.1's "durable
     #: orientation/current-state material", so a pack says what state the
     #: work is in and not only what was decided.

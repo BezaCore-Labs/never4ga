@@ -88,6 +88,7 @@ from never4ga.ports.repository_locator import RepositoryLocator
 from never4ga.ports.vault_files import VaultFileStore
 from never4ga.ports.work_management import ProviderHealth
 from never4ga.schema import (
+    FINISHED_WORKSPACE_LIFECYCLES,
     Severity,
     ValidationLevel,
     ValidationReport,
@@ -599,7 +600,7 @@ class Doctor:
                 continue
             if page.path.root == VaultRoot.ARCHIVE:
                 continue
-            if page.frontmatter.get("lifecycle") in _FINISHED_WORKSPACE_LIFECYCLES:
+            if page.frontmatter.get("lifecycle") in FINISHED_WORKSPACE_LIFECYCLES:
                 continue
             expected = VaultPath((*page.path.segments[:-1], CONTEXT_DIRECTORY, AGENT_CONTEXT_NAME))
             if self._files.exists(expected):
@@ -1233,6 +1234,7 @@ class Doctor:
         for mapping in self._mappings:
             root = mapping.repository_root
             if root is None:
+                findings.extend(self._check_folder(mapping))
                 continue
             if not self._repositories.exists(root, "."):
                 findings.append(
@@ -1273,6 +1275,32 @@ class Doctor:
             findings.extend(self._check_pointer(mapping, root))
             findings.extend(self._check_beside_agents_md(mapping, root))
         return findings
+
+    def _check_folder(self, mapping: WorkspaceMapping) -> list[Finding]:
+        """A mapped plain folder that is no longer on this machine.
+
+        The only question asked of a folder (core/04 section 13). Nothing is
+        written into one, so it has no pointer to be missing, and an agent
+        file found there is not Never4gA's to read as the mapping's own.
+        """
+        folder = mapping.folder
+        if folder is None or self._repositories is None or self._repositories.visible(folder):
+            return []
+        return [
+            Finding(
+                code="folder_absent",
+                message=(
+                    f"{mapping.workspace_path} is mapped to the folder {folder}, "
+                    "which is not on this machine"
+                ),
+                severity=Severity.WARNING,
+                path=mapping.workspace_path,
+                repair_hint=(
+                    "map the folder where it is now, or forget it with "
+                    "`never4ga workspace unmap <id> --folder <path>`"
+                ),
+            )
+        ]
 
     def _check_beside_agents_md(self, mapping: WorkspaceMapping, root: PurePath) -> list[Finding]:
         """A client's own instruction file beside `AGENTS.md`, one finding each.
@@ -1993,11 +2021,6 @@ _OPEN_LIFECYCLES: Final = frozenset({"draft", "active", "proposed"})
 _RETIRED_LIFECYCLES: Final = frozenset(
     {"superseded", "abandoned", "cancelled", "rejected", "retired", "deprecated"}
 )
-
-
-#: The workspace lifecycles that mean its work is over (core/03 section 5.1),
-#: so `doctor` does not ask it for an AI Context.
-_FINISHED_WORKSPACE_LIFECYCLES: Final = frozenset({"completed", "cancelled", "retired"})
 
 
 def _is_historical(document: StoredDocument, lifecycle: str | None) -> bool:

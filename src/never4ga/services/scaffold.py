@@ -1319,6 +1319,8 @@ Every item says why it is there. Read them in the order given -- the pack is ord
 - **decision** -- what was already settled, so it is not relitigated
 - **activity** -- what the last session did and left open
 
+**A folder mapped to a life area gives the area's pack.** It opens with **life_area**, the area's own page, in the place a workspace's page takes, then one **child** line for each workspace under the area, with its description and lifecycle. A child is named and never carried: to work in one, start a session in its repository or folder, which delivers its context. The area's own open goals, decisions, plans, tasks and newest log follow, as they would for a workspace.
+
 The output is the whole pack: an index of the items first, then every body it carries under that document's path.
 
 **Required reading is not optional** (`core/07` §10). The workspace page, its parents' pages, every document in the workspace's `Context/`, the newest activity log and the standards that bind every session are marked `[required]`, and they are what this workspace needs a session to know. Those that fit are printed below the index. Each one that did not is marked `[required, read in full: <path>, <size> characters]`. **Read every one of those in full, with your own file-reading tool, before substantive work** -- page through it if it is long, and never stop at the first screen. Never4gA never cuts them to fit, so nothing else will give you what they say.
@@ -1413,14 +1415,18 @@ Ask before discarding anything you did not capture yourself. The pile is somebod
 
 ## If it cannot resolve
 
-The repository is not mapped to a workspace. Say so rather than guessing:
+The directory is not mapped to a workspace or a life area. Say so rather than guessing, and ask which one it belongs to: mapping is the vault owner's call.
 
 ```bash
 never4ga workspace resolve --path "$PWD"
 never4ga workspace map <workspace-id> --repo "$PWD"
+never4ga workspace map <workspace-id> --folder "$PWD"
+never4ga life-area map <area-id> --folder "$PWD"
 ```
+
+`--repo` is for a repository. `--folder` is for a directory that is no repository: one holding several, or documents kept outside Git. A repository inside a mapped folder is still mapped by itself, and is never given the folder's workspace for sitting there.
 """,
-        version="0.15.0",
+        version="0.16.0",
     ),
     "never4ga-context": _skill(
         "never4ga-context",

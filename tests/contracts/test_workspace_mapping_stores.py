@@ -7,13 +7,14 @@ core/06 section 22.
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
 
 from never4ga.adapters.fakes import InMemoryWorkspaceMappingStore
 from never4ga.adapters.filesystem import VaultWorkspaceMappings, WorkspaceMappingFile
-from never4ga.domain.scope import WorkspaceMapping
+from never4ga.domain.scope import ScopeKind, WorkspaceMapping
 from never4ga.errors import WorkspaceMappingStoreError
 from never4ga.ports.workspace_mappings import WorkspaceMappingStore
 from tests.contracts.workspace_mapping_store_contract import (
@@ -168,3 +169,49 @@ class TestTheFileItself:
     def test_a_second_store_sees_what_the_first_wrote(self, path: Path) -> None:
         WorkspaceMappingFile(path).save([mapping()])
         assert tuple(WorkspaceMappingFile(path).load()) == (mapping(),)
+
+    def test_an_entry_written_before_folders_reads_as_a_workspace_s_repository(
+        self, path: Path
+    ) -> None:
+        path.parent.mkdir(parents=True)
+        path.write_text(
+            json.dumps(
+                {
+                    "version": 1,
+                    "workspaces": [
+                        {
+                            "id": str(PARENT),
+                            "path": "10_Workspaces/BezaCore-Labs/workspace.md",
+                            "repository_root": "/home/user/Projects/never4ga",
+                            "parent": None,
+                            "ships_agent_contract": False,
+                        }
+                    ],
+                }
+            )
+        )
+        (loaded,) = WorkspaceMappingFile(path).load()
+        assert loaded == mapping()
+        assert loaded.kind is ScopeKind.WORKSPACE
+        assert loaded.folder is None
+
+    def test_an_entry_of_an_unknown_kind_is_refused(self, path: Path) -> None:
+        # Read as a workspace, it would resolve a pack of the wrong shape.
+        path.parent.mkdir(parents=True)
+        path.write_text(
+            json.dumps(
+                {
+                    "version": 1,
+                    "workspaces": [
+                        {
+                            "id": str(PARENT),
+                            "path": "20_Life/Garden/area.md",
+                            "folder": "/home/user/Life/Garden",
+                            "kind": "something_else",
+                        }
+                    ],
+                }
+            )
+        )
+        with pytest.raises(WorkspaceMappingStoreError):
+            WorkspaceMappingFile(path).load()

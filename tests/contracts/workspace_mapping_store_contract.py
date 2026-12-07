@@ -16,7 +16,7 @@ import pytest
 
 from never4ga.domain.document import VaultPath
 from never4ga.domain.identity import ConceptId
-from never4ga.domain.scope import WorkspaceMapping
+from never4ga.domain.scope import ScopeKind, WorkspaceMapping
 from never4ga.ports.workspace_mappings import WorkspaceMappingStore
 
 PARENT = ConceptId.new()
@@ -72,6 +72,42 @@ class WorkspaceMappingStoreContract:
         store.save([mapping(repository_root=None)])
         (loaded,) = store.load()
         assert loaded.repository_root is None
+
+    def test_a_plain_folder_round_trips(self, store: WorkspaceMappingStore) -> None:
+        # A folder is not a repository, and must not come back as one: a
+        # repository is written into, and read for its Git state.
+        original = WorkspaceMapping(
+            workspace_id=PARENT,
+            workspace_path=VaultPath.parse("10_Workspaces/Studio/workspace.md"),
+            folder=PurePosixPath("/home/user/Projects/Studio"),
+        )
+        store.save([original])
+        (loaded,) = store.load()
+        assert loaded == original
+        assert loaded.repository_root is None
+
+    def test_a_life_area_round_trips_as_one(self, store: WorkspaceMappingStore) -> None:
+        original = WorkspaceMapping(
+            workspace_id=CHILD,
+            workspace_path=VaultPath.parse("20_Life/Garden/area.md"),
+            folder=PurePosixPath("/home/user/Life/Garden"),
+            kind=ScopeKind.LIFE_AREA,
+        )
+        store.save([original])
+        (loaded,) = store.load()
+        assert loaded.kind is ScopeKind.LIFE_AREA
+        assert loaded == original
+
+    def test_a_folder_and_a_repository_of_one_workspace_are_both_kept(
+        self, store: WorkspaceMappingStore
+    ) -> None:
+        folder = WorkspaceMapping(
+            workspace_id=PARENT,
+            workspace_path=VaultPath.parse("10_Workspaces/BezaCore-Labs/workspace.md"),
+            folder=PurePosixPath("/home/user/Projects/Studio"),
+        )
+        store.save([mapping(), folder])
+        assert set(store.load()) == {mapping(), folder}
 
     def test_save_replaces_the_whole_set(self, store: WorkspaceMappingStore) -> None:
         store.save([mapping(PARENT), mapping(CHILD, parent_id=PARENT)])

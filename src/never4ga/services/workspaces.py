@@ -41,8 +41,9 @@ from never4ga.domain.deployments import Deployment, tree_hash
 from never4ga.domain.document import VaultPath
 from never4ga.domain.identity import ConceptId
 from never4ga.domain.provenance import AcquisitionReason, ReasonCode
-from never4ga.domain.scope import ResolvedScope, ScopeRequest, WorkspaceMapping
+from never4ga.domain.scope import ResolvedScope, ScopeKind, ScopeRequest, WorkspaceMapping
 from never4ga.errors import (
+    FolderMappingError,
     PathNotVisibleError,
     RepositoryMarkerError,
     ScopeResolutionError,
@@ -89,7 +90,9 @@ def scope_refusal(
         str(error),
         {"path": str(where)},
         repair_hint=(
-            "map the repository with `never4ga workspace map <workspace-id> --repo <path>`; "
+            "map the repository with `never4ga workspace map <workspace-id> --repo <path>`, "
+            "or a directory that is no repository with `--folder <path>` "
+            "(`never4ga life-area map <area-id> --folder <path>` for a life area); "
             "`never4ga workspace list` shows the ids, and "
             "`never4ga workspace create <Name> --type <type>` makes a workspace"
         ),
@@ -179,10 +182,59 @@ class WorkspaceService:
 
         def replaced(earlier: WorkspaceMapping) -> bool:
             if repository_root is None:
-                return earlier.workspace_id == workspace_id and earlier.repository_root is None
+                return (
+                    earlier.workspace_id == workspace_id
+                    and earlier.repository_root is None
+                    and earlier.folder is None
+                )
             return earlier.repository_root == repository_root
 
         kept = [m for m in self._store.load() if not replaced(m)]
+        self._store.save([*kept, mapping])
+        return mapping
+
+    def map_folder(
+        self,
+        *,
+        scope_id: ConceptId,
+        scope_path: VaultPath,
+        folder: PurePath,
+        parent_id: ConceptId | None = None,
+        kind: ScopeKind = ScopeKind.WORKSPACE,
+    ) -> WorkspaceMapping:
+        """Record that a plain folder stands for a workspace or a life area.
+
+        core/04 section 13. The folder is one that is no repository: it holds
+        several, or holds documents kept outside Git. A working directory in
+        no repository then resolves to the longest mapped folder above it.
+
+        Refused inside a repository, because resolution there goes by the
+        repository and the folder would never be consulted; map the
+        repository instead. Refused when nothing is at the path, because a
+        mapping to nothing resolves nothing and reads as if it did.
+
+        Replaces any earlier note for the *same folder*, as :meth:`map` does
+        for a repository. Nothing is written into the folder, now or by a
+        later sync: it has no `.gitignore` to keep a generated file out of
+        anything, and an instruction file there would be read from every
+        repository beneath it.
+        """
+        if not self._locator.visible(folder):
+            raise FolderMappingError(f"{folder} does not exist, so there is nothing to map")
+        repository = self._locator.repository_root(folder)
+        if repository is not None:
+            raise FolderMappingError(
+                f"{folder} is inside the repository at {repository}; a repository is "
+                "mapped as one, and a folder mapping is for a directory outside any"
+            )
+        mapping = WorkspaceMapping(
+            workspace_id=scope_id,
+            workspace_path=scope_path,
+            folder=folder,
+            parent_id=parent_id,
+            kind=kind,
+        )
+        kept = [m for m in self._store.load() if m.folder != folder]
         self._store.save([*kept, mapping])
         return mapping
 
@@ -262,10 +314,22 @@ class WorkspaceService:
                 return mapping
         return None
 
-    def unmap(self, workspace_id: ConceptId) -> bool:
-        """Forget a mapping. Returns whether there was one to forget."""
-        remaining = [m for m in self._store.load() if m.workspace_id != workspace_id]
-        if len(remaining) == len(self._store.load()):
+    def unmap(self, workspace_id: ConceptId, *, folder: PurePath | None = None) -> bool:
+        """Forget a scope's mappings. Returns whether there was one to forget.
+
+        With ``folder``, only that plain folder is forgotten: a workspace may
+        have a folder and repositories beside it, and a folder that moved is
+        no reason to forget where the repositories are.
+        """
+
+        def forgotten(mapping: WorkspaceMapping) -> bool:
+            if mapping.workspace_id != workspace_id:
+                return False
+            return folder is None or mapping.folder == folder
+
+        current = self._store.load()
+        remaining = [m for m in current if not forgotten(m)]
+        if len(remaining) == len(current):
             return False
         self._store.save(remaining)
         return True
@@ -300,8 +364,9 @@ class WorkspaceService:
 
         root = self._repository_root(request)
         if root is None:
-            # No repository, so nothing mechanical is left to try. The resolver
-            # produces the error, so the message stays in one place.
+            # No repository. The resolver tries the mapped plain folders above
+            # the working directory, and produces the error when there is
+            # none, so the message stays in one place.
             return ScopeResolution(resolver.resolve(request))
 
         marker = self._locator.read_marker(root)
@@ -391,6 +456,17 @@ class WorkspaceService:
         the marker names an identity and not a location in the vault.
         """
         if marker is None:
+            around = registry.resolve_folder(root)
+            if around is not None:
+                # A repository is never given the workspace of the folder it
+                # sits in (core/04 section 12): an unrelated clone dropped
+                # there would otherwise record its sessions against it.
+                raise ScopeResolutionError(
+                    f"{root} is not mapped to a workspace. It sits inside "
+                    f"{around.folder}, which is mapped to {around.workspace_path}, but a "
+                    "repository is mapped by itself; register the repository rather "
+                    "than inferring a workspace"
+                )
             raise ScopeResolutionError(
                 f"{root} is not mapped to a workspace; register the repository "
                 "rather than inferring a workspace"

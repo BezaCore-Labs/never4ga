@@ -5,7 +5,8 @@ Resolution order, most explicit first:
 1. an explicit workspace ID;
 2. an explicit repository root;
 3. the current working directory, matched against the repo-to-workspace
-   registry by longest path prefix.
+   registry by longest path prefix: a mapped repository first, then a mapped
+   plain folder (core/04 section 12, "parent-directory mapping").
 
 An unmapped location is an error, never a guess: an unrelated repository must
 not resolve to a workspace.
@@ -50,17 +51,18 @@ class WorkspaceRegistry:
     """Machine-local repo-to-workspace mappings.
 
     A workspace may own several repositories (`core/03`'s `repositories` is
-    plural), so entries are kept per (workspace, repository root), not per
-    workspace.
-    Re-registering the same root replaces its entry; everything a workspace
-    shares across its roots (path, parent) is the same on every entry.
+    plural) and plain folders beside them, so entries are kept per (workspace,
+    place), not per workspace.
+    Re-registering the same place replaces its entry; everything a workspace
+    shares across its places (path, parent) is the same on every entry.
     """
 
     _mappings: dict[ConceptId, list[WorkspaceMapping]] = field(default_factory=dict)
 
     def register(self, mapping: WorkspaceMapping) -> None:
         bucket = self._mappings.setdefault(mapping.workspace_id, [])
-        bucket[:] = [m for m in bucket if m.repository_root != mapping.repository_root]
+        place = (mapping.repository_root, mapping.folder)
+        bucket[:] = [m for m in bucket if (m.repository_root, m.folder) != place]
         bucket.append(mapping)
 
     def get(self, workspace_id: ConceptId) -> WorkspaceMapping | None:
@@ -80,6 +82,23 @@ class WorkspaceRegistry:
         # The most specific mapping wins, so a child repo nested inside a parent
         # repo resolves to the child.
         return max(candidates, key=_repository_depth)
+
+    def resolve_folder(self, path: PurePath) -> WorkspaceMapping | None:
+        """Return the mapping whose plain folder is the longest prefix of ``path``.
+
+        Kept apart from :meth:`resolve_path`: a repository under a mapped
+        folder is not the folder's, and asking about a repository must never
+        be answered by the folder around it.
+        """
+        candidates = [
+            mapping
+            for bucket in self._mappings.values()
+            for mapping in bucket
+            if mapping.folder is not None and _is_within(path, mapping.folder)
+        ]
+        if not candidates:
+            return None
+        return max(candidates, key=_folder_depth)
 
     def parent_chain(self, workspace_id: ConceptId) -> tuple[ConceptId, ...]:
         """Walk parents outward, nearest first."""
@@ -101,6 +120,10 @@ def _repository_depth(mapping: WorkspaceMapping) -> int:
     return len(mapping.repository_root.parts) if mapping.repository_root is not None else 0
 
 
+def _folder_depth(mapping: WorkspaceMapping) -> int:
+    return len(mapping.folder.parts) if mapping.folder is not None else 0
+
+
 def _is_within(path: PurePath, root: PurePath) -> bool:
     return path == root or root.parts == path.parts[: len(root.parts)]
 
@@ -119,6 +142,8 @@ class MechanicalScopeResolver:
             reason=AcquisitionReason.of(ReasonCode.WORKSPACE_REQUIRED, detail=detail),
             parent_chain=self._registry.parent_chain(mapping.workspace_id),
             repository_root=mapping.repository_root,
+            folder=mapping.folder,
+            kind=mapping.kind,
         )
 
     def _locate(self, request: ScopeRequest) -> tuple[WorkspaceMapping, str]:
@@ -139,6 +164,12 @@ class MechanicalScopeResolver:
             mapping = self._registry.resolve_path(path)
             if mapping is not None:
                 return mapping, detail
+            # Only a working directory falls back to a plain folder. A caller
+            # that names a repository root is asking about that repository.
+            if path is request.cwd and request.repository_root is None:
+                mapping = self._registry.resolve_folder(path)
+                if mapping is not None:
+                    return mapping, "folder"
             raise ScopeResolutionError(
                 f"{path} is not mapped to a workspace; register the repository "
                 "rather than inferring a workspace"
