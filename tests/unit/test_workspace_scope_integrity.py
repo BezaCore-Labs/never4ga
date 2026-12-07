@@ -281,6 +281,29 @@ class TestAWorkspaceWhoseParentIsALifeArea:
         )
         assert "workspace_parent_mismatch" not in findings(vault)
 
+    def test_a_software_project_naming_its_area_is_accepted(self, vault: Path) -> None:
+        """core/01 section 7: a software project may live under the area it serves.
+
+        It carries the software profile and owns a repository, and is held to
+        nothing a course under the same area is not.
+        """
+        write_area(vault, "Career", concept_id=AREA_ID, title="Career")
+        directory = "20_Life/Career/Workspaces/Example-Site"
+        write_workspace(vault, directory, concept_id=CHILD_ID, title="Example Site", parent=AREA_ID)
+        as_a_course = set(findings(vault))
+
+        (vault / directory / "workspace.md").write_text(
+            f"---\ntype: workspace\nid: {CHILD_ID}\nschema: never4ga/0.1\n"
+            'title: Example Site\ncreated_at: "2026-08-01T12:00:00Z"\n'
+            f"workspace_type: personal_project\nlifecycle: active\nparent: {AREA_ID}\n"
+            "profiles:\n  - never4ga/workspace/base/0.1\n  - never4ga/workspace/software/0.1\n"
+            "repositories:\n  - example-site\n---\n\n# Example Site\n"
+        )
+        as_software = set(findings(vault))
+
+        assert "workspace_parent_mismatch" not in as_software
+        assert as_software <= as_a_course
+
     def test_a_course_naming_no_parent_is_reported(self, vault: Path) -> None:
         write_area(vault, "Education", concept_id=AREA_ID, title="Education")
         write_workspace(

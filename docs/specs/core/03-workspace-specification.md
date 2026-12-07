@@ -1266,6 +1266,8 @@ Do not create a workspace merely because something is a topic or folder category
 
 **Amended 2026-08-30 by ADR-0024.** A workspace's parent may be a life area. A bounded pursuit that meets the test above and belongs to a responsibility rather than to a project — a course, a certification — lives under `20_Life/<Area>/Workspaces/`, names the area as `parent`, and works exactly as a child workspace under `10_Workspaces/` does. The area itself is never a workspace: it is carried, not pursued, and does not finish.
 
+**Amended 2026-12-07.** Such a workspace may be a software project, with the software profile and repositories of its own, when it belongs to the area rather than to an organisation or another project (`core/01` §7). Nothing about it differs from a child workspace under `10_Workspaces/`.
+
 ---
 
 # 31. Parent/Child Inheritance

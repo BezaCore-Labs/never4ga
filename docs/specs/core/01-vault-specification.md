@@ -150,6 +150,8 @@ The line between area material and knowledge is *practice versus reference*: ref
 
 Software projects related to a Life area still live in `10_Workspaces/` and are linked semantically.
 
+**Amended 2026-12-07.** The sentence above no longer holds for a project that belongs to an area. A workspace whose work is software may live under the area it serves: one that belongs to a responsibility rather than to an organisation or another project — a personal site, the automation behind a public profile, kept as part of a career — lives in `20_Life/<Area>/Workspaces/` on the same terms as a course. It meets `core/03` §30's test, names the area as `parent`, and works exactly as a child workspace under `10_Workspaces/` does. A software project that belongs to no area stays in `10_Workspaces/`, and one only related to an area is linked to it semantically. The area itself is still never a workspace.
+
 ## 8. Knowledge
 
 ```text

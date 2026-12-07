@@ -1,11 +1,11 @@
 {
-  "source": "10_Workspaces/BezaCore-Labs/Workspaces/Never4gA/Architecture",
+  "source": "Architecture",
   "files": {
     "00-spec-index.md": "127560c12294164093965fa5e7a484aeff7eab153ec0ccc57175867840c4f3b8",
     "core/00-constitution.md": "754466d1ceeae51a7266ff084174bad991ae4b3222c9aa28c98a12263b104c77",
-    "core/01-vault-specification.md": "7a5e1e4ed9ad674b64409765df325d4f3224f762717e7054e9fec96fb5423297",
+    "core/01-vault-specification.md": "54745c6459e95756f1efc7185800b4307286d7ca0b15ebedda13033f8f08e916",
     "core/02-formal-schema.md": "dc685f677c10a38e6c15402f4d768cb8552a9c52e4c9ecdf1de3a5da3be3a740",
-    "core/03-workspace-specification.md": "6ceb98ac0004eaa2a07dcf759e7783d2b42ab003ad7aa308df1665087d82ae95",
+    "core/03-workspace-specification.md": "7675c86c57efb9f08b82931fde98118fd39244e95c6dcfd4b081aa156d6154e9",
     "core/04-agent-and-skills-architecture.md": "0eaf5f369477b4ee451750c5d7923cc8fa4467e0c76b60e1faae210a1583d0fa",
     "core/05-runtime-architecture.md": "62eea8f2fbeea3ccbe283b37853b9c75895dd982e68d56b84abf3fa4ad0abbf6",
     "core/06-future-backends-and-evolution.md": "64238c913664ebb77330fa9bd7f7513adf791d50f565c975a0677d9af85c81f3",
