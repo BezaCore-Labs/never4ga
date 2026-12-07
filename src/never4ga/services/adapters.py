@@ -359,8 +359,14 @@ class AdapterService:
         self,
         status: ClientStatus,
         skills: Sequence[CanonicalSkill],
-        agents: Sequence[CanonicalAgent] = (),
+        agents: Sequence[CanonicalAgent] | None = None,
     ) -> SyncPlan:
+        # Read here when the caller has not, never defaulted to none: the
+        # planner treats a deployed agent with no canonical source as one
+        # removed from the vault, so an empty list would plan every agent's
+        # removal.
+        if agents is None:
+            agents = canonical_agents(self._vault_files)
         discovered, edited = self._discover(status)
         records = list(_records_for(status.client_id, skills))
         # Agents go through the same planner, not a parallel one. Every rule
@@ -374,7 +380,10 @@ class AdapterService:
             discovered = [*discovered, *agent_discovered]
             edited |= agent_edited
             records.extend(_agent_records_for(status.client_id, agents))
-        plan = plan_capability_sync(status.client_id, tuple(records), discovered)
+        deployed = {
+            item.name for item in self._deployments.load() if item.client_id == status.client_id
+        }
+        plan = plan_capability_sync(status.client_id, tuple(records), discovered, deployed)
         return SyncPlan(
             client_id=plan.client_id,
             actions=tuple(_relabel(action, edited) for action in plan.actions),
@@ -694,6 +703,11 @@ class AdapterService:
             return SyncOutcome(action, True, str(target))
 
         if action.kind is SyncActionKind.REMOVE:
+            if not self._client_files.exists(target) and not self._client_files.is_symlink(target):
+                # Gone already, by hand or through another client sharing the
+                # folder. Only the manifest entry is left to put right.
+                manifest.pop(key, None)
+                return SyncOutcome(action, True, "already gone")
             # Removing on the strength of "we deployed this" is not the same as
             # "we deployed this *and it still has the bytes we wrote*", and only
             # the second keeps `core/04` section 25 rule 4 -- never destroy an
@@ -730,14 +744,13 @@ class AdapterService:
             agent = agents.get(name)
             if agent is None:
                 return SyncOutcome(action, False, "no canonical source")
-            # Merge, never replace. `write_tree` clears the directory first,
-            # which is right for a Skill -- the root *is* the Skill -- and
-            # catastrophic here, where the root is shared with every other
-            # agent the client has, managed or not. Replacing it would delete
-            # unmanaged capabilities, which `core/09` section 11 forbids
-            # outright.
-            beside = dict(self._client_files.read_tree(root) or {})
-            self._client_files.write_tree(root, {**beside, agent.filename: agent.text})
+            # One file, never the folder. `write_tree` clears the directory
+            # first, which is right for a Skill -- the root *is* the Skill --
+            # and wrong here, where the root is shared with every other agent
+            # the client has, managed or not. Rewriting it from `read_tree`
+            # would also turn a file that is not text into an empty one, and
+            # `core/09` section 11 forbids altering an unmanaged capability.
+            self._client_files.write_file(root / agent.filename, agent.text)
             manifest[key] = Deployment(
                 client_id=status.client_id,
                 name=action.name,
@@ -763,8 +776,7 @@ class AdapterService:
                 or tree_hash({filename: present[filename]}) != recorded.deployed_hash
             ):
                 return SyncOutcome(action, False, "retained -- edited since it was deployed")
-            remaining = {k: v for k, v in present.items() if k != filename}
-            self._client_files.write_tree(root, remaining)
+            self._client_files.remove_tree(root / filename)
             manifest.pop(key, None)
             return SyncOutcome(action, True, str(root / filename))
 
@@ -862,7 +874,7 @@ def _relabel(action: SyncAction, edited: set[str]) -> SyncAction:
     generated copy was edited locally, and section 25 rule 4 forbids destroying
     it.
     """
-    if action.kind is SyncActionKind.CONFLICT and action.name in edited:
+    if action.kind in (SyncActionKind.CONFLICT, SyncActionKind.PRESERVE) and action.name in edited:
         return replace(action, reason=LOCAL_EDIT)
     return action
 

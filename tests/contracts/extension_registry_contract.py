@@ -205,6 +205,30 @@ class ExtensionRegistryContract:
         (action,) = [a for a in plan.actions if a.name == "never4ga-startup"]
         assert action.kind is SyncActionKind.REMOVE
 
+    def test_an_owned_copy_with_no_record_left_is_removed(
+        self, registry: ExtensionRegistry
+    ) -> None:
+        # core/04 section 25 rule 6: a canonical capability that is gone may
+        # take with it the copies proven to be Never4gA's.
+        owned = DiscoveredCapability(
+            client_id="claude_code",
+            extension_class=ExtensionClass.SKILL,
+            name="retired-skill",
+            fingerprint="whatever",
+            owner="never4ga",
+        )
+        plan = registry.plan_sync("claude_code", discovered=(owned,))
+        (action,) = [a for a in plan.actions if a.name == "retired-skill"]
+        assert action.kind is SyncActionKind.REMOVE
+        assert action.reason == "removed_from_vault"
+
+    def test_an_unowned_copy_with_no_record_is_still_preserved(
+        self, registry: ExtensionRegistry
+    ) -> None:
+        plan = registry.plan_sync("claude_code", discovered=(unmanaged_discovery("someone-elses"),))
+        (action,) = [a for a in plan.actions if a.name == "someone-elses"]
+        assert action.kind is SyncActionKind.PRESERVE
+
     def test_removing_a_client_does_not_alter_canonical_records(
         self, registry: ExtensionRegistry
     ) -> None:

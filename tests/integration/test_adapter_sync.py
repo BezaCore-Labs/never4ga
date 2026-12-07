@@ -607,3 +607,201 @@ class TestAgentsAreASecondDeployedClass:
         """
         taking = [d.client_id for d in load_descriptors() if d.takes_agents]
         assert len(taking) == 1, taking
+
+
+class TestACapabilityRemovedFromTheVaultLeavesTheClients:
+    """`core/04` section 25 rule 6, through the planner.
+
+    A Skill or agent deleted from the vault takes with it the client copies
+    Never4gA can prove it wrote, and nothing else. An edited copy stays, under
+    rule 4, and is reported as an edit; a copy nobody recorded stays, under
+    rule 3. A copy that is already gone has its manifest entry dropped, so the
+    manifest never goes on claiming a deployment that no longer exists.
+    """
+
+    def _with_skill(self, vault: Path, name: str = "retiring") -> Path:
+        skill = vault / "50_System/Skills" / name
+        skill.mkdir(parents=True)
+        (skill / "SKILL.md").write_text(
+            f"---\nname: {name}\ndescription: A Skill that is about to go.\n---\n# {name}\n",
+            encoding="utf-8",
+        )
+        return skill
+
+    def _manifest_names(self, tmp_path: Path) -> set[tuple[str, str]]:
+        return {
+            (item.client_id, item.name)
+            for item in DeploymentFile(tmp_path / "state" / "deployments.json").load()
+        }
+
+    def _actions(self, service: AdapterService, name: str) -> list[tuple[SyncActionKind, str]]:
+        return [
+            (action.kind, action.reason)
+            for plan in service.plan()
+            for action in plan.actions
+            if action.name == name
+        ]
+
+    def _deployed_then_removed(self, vault: Path, home: Path, tmp_path: Path) -> AdapterService:
+        skill = self._with_skill(vault)
+        service = build(vault, home, tmp_path, [probe_descriptor()])
+        service.apply(service.plan())
+        shutil.rmtree(skill)
+        return build(vault, home, tmp_path, [probe_descriptor()])
+
+    def test_the_removal_is_planned(
+        self, vault: Path, home: Path, tmp_path: Path, installed: Path
+    ) -> None:
+        service = self._deployed_then_removed(vault, home, tmp_path)
+        assert self._actions(service, "retiring") == [(SyncActionKind.REMOVE, "removed_from_vault")]
+
+    def test_planning_it_removes_nothing(
+        self, vault: Path, home: Path, tmp_path: Path, installed: Path
+    ) -> None:
+        service = self._deployed_then_removed(vault, home, tmp_path)
+        service.plan()
+        assert (installed / "retiring" / "SKILL.md").exists()
+
+    def test_applying_removes_the_copy_and_its_record(
+        self, vault: Path, home: Path, tmp_path: Path, installed: Path
+    ) -> None:
+        service = self._deployed_then_removed(vault, home, tmp_path)
+        service.apply(service.plan())
+        assert not (installed / "retiring").exists()
+        assert ("probe", "retiring") not in self._manifest_names(tmp_path)
+        assert (installed / "never4ga-startup" / "SKILL.md").exists()
+
+    def test_a_second_sync_changes_nothing(
+        self, vault: Path, home: Path, tmp_path: Path, installed: Path
+    ) -> None:
+        service = self._deployed_then_removed(vault, home, tmp_path)
+        service.apply(service.plan())
+        kinds = {action.kind for plan in service.plan() for action in plan.actions}
+        assert kinds == {SyncActionKind.NOOP}
+
+    def test_an_edited_copy_is_retained_and_reported_as_an_edit(
+        self, vault: Path, home: Path, tmp_path: Path, installed: Path
+    ) -> None:
+        service = self._deployed_then_removed(vault, home, tmp_path)
+        edited = installed / "retiring" / "SKILL.md"
+        edited.write_text("my own version\n", encoding="utf-8")
+
+        assert self._actions(service, "retiring") == [(SyncActionKind.PRESERVE, LOCAL_EDIT)]
+        service.apply(service.plan())
+        assert edited.read_text(encoding="utf-8") == "my own version\n"
+
+    def test_a_copy_never_recorded_is_untouched(
+        self, vault: Path, home: Path, tmp_path: Path, installed: Path
+    ) -> None:
+        """Rule 3 still holds: a name the vault lost is not a licence to delete."""
+        service = self._deployed_then_removed(vault, home, tmp_path)
+        (installed / "someone-elses").mkdir(parents=True)
+        (installed / "someone-elses" / "SKILL.md").write_text("theirs\n", encoding="utf-8")
+        service.apply(service.plan())
+        assert (installed / "someone-elses" / "SKILL.md").read_text(encoding="utf-8") == "theirs\n"
+
+    def test_a_copy_already_gone_has_its_record_dropped(
+        self, vault: Path, home: Path, tmp_path: Path, installed: Path
+    ) -> None:
+        service = self._deployed_then_removed(vault, home, tmp_path)
+        shutil.rmtree(installed / "retiring")
+
+        assert self._actions(service, "retiring") == [(SyncActionKind.REMOVE, "removed_from_vault")]
+        outcomes = service.apply(service.plan())
+        (outcome,) = [o for o in outcomes if o.action.name == "retiring"]
+        assert outcome.applied
+        assert ("probe", "retiring") not in self._manifest_names(tmp_path)
+
+    def test_clients_sharing_one_folder_both_let_go(
+        self, vault: Path, home: Path, tmp_path: Path, installed: Path
+    ) -> None:
+        """Two descriptors may name the same folder; the second finds it already gone."""
+        both = [probe_descriptor(), probe_descriptor(client_id="twin", title="Twin")]
+        skill = self._with_skill(vault)
+        service = build(vault, home, tmp_path, both)
+        service.apply(service.plan())
+        shutil.rmtree(skill)
+
+        service = build(vault, home, tmp_path, both)
+        outcomes = service.apply(service.plan())
+        retiring = [o for o in outcomes if o.action.name == "retiring"]
+        assert [o.applied for o in retiring] == [True, True]
+        assert not (installed / "retiring").exists()
+        assert not {("probe", "retiring"), ("twin", "retiring")} & self._manifest_names(tmp_path)
+
+    def test_an_agent_removed_from_the_vault_leaves_too(
+        self, vault: Path, home: Path, tmp_path: Path, installed: Path
+    ) -> None:
+        agents = vault / "50_System/Agents"
+        agents.mkdir(parents=True, exist_ok=True)
+        (agents / "reviewer.md").write_text("# Reviewer\n", encoding="utf-8")
+        (agents / "keeper.md").write_text("# Keeper\n", encoding="utf-8")
+        taking = probe_descriptor(global_agents_path="~/.probe/agents")
+        client_agents = home / ".probe" / "agents"
+        service = build(vault, home, tmp_path, [taking])
+        service.apply(service.plan())
+        (client_agents / "theirs.md").write_text("theirs\n", encoding="utf-8")
+        (agents / "reviewer.md").unlink()
+
+        service = build(vault, home, tmp_path, [taking])
+        service.apply(service.plan())
+        assert sorted(p.name for p in client_agents.iterdir()) == ["keeper.md", "theirs.md"]
+
+
+class TestAnAgentIsWrittenAndRemovedAsOneFile:
+    """An agent is one file in a folder the client shares with its own.
+
+    Deploying or removing one touches that file and nothing else: the folder
+    stays when its last managed agent goes, and a file beside the agents that
+    is not text, which `read_tree` can only report as empty, keeps its bytes
+    (`core/09` section 11: sync never alters an unmanaged capability).
+    """
+
+    _BYTES = b"\x89PNG\r\n\x1a\n\x00\x00binary"
+
+    def _setup(
+        self, vault: Path, home: Path, tmp_path: Path
+    ) -> tuple[Path, Path, ClientDescriptor]:
+        agents = vault / "50_System/Agents"
+        agents.mkdir(parents=True, exist_ok=True)
+        (agents / "reviewer.md").write_text("# Reviewer\n", encoding="utf-8")
+        client_agents = home / ".probe" / "agents"
+        client_agents.mkdir(parents=True)
+        (client_agents / "picture.png").write_bytes(self._BYTES)
+        return agents, client_agents, probe_descriptor(global_agents_path="~/.probe/agents")
+
+    def test_deploying_an_agent_leaves_a_binary_file_beside_it_intact(
+        self, vault: Path, home: Path, tmp_path: Path, installed: Path
+    ) -> None:
+        _, client_agents, taking = self._setup(vault, home, tmp_path)
+        service = build(vault, home, tmp_path, [taking])
+        service.apply(service.plan())
+        assert (client_agents / "reviewer.md").exists()
+        assert (client_agents / "picture.png").read_bytes() == self._BYTES
+
+    def test_removing_an_agent_leaves_a_binary_file_beside_it_intact(
+        self, vault: Path, home: Path, tmp_path: Path, installed: Path
+    ) -> None:
+        agents, client_agents, taking = self._setup(vault, home, tmp_path)
+        service = build(vault, home, tmp_path, [taking])
+        service.apply(service.plan())
+        (agents / "reviewer.md").unlink()
+
+        service = build(vault, home, tmp_path, [taking])
+        service.apply(service.plan())
+        assert not (client_agents / "reviewer.md").exists()
+        assert (client_agents / "picture.png").read_bytes() == self._BYTES
+
+    def test_removing_the_last_agent_keeps_the_folder(
+        self, vault: Path, home: Path, tmp_path: Path, installed: Path
+    ) -> None:
+        agents, client_agents, taking = self._setup(vault, home, tmp_path)
+        (client_agents / "picture.png").unlink()
+        service = build(vault, home, tmp_path, [taking])
+        service.apply(service.plan())
+        (agents / "reviewer.md").unlink()
+
+        service = build(vault, home, tmp_path, [taking])
+        service.apply(service.plan())
+        assert client_agents.is_dir()
+        assert list(client_agents.iterdir()) == []

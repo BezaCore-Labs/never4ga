@@ -49,6 +49,10 @@ class ClientFileStore(Protocol):
         """Replace ``root`` with exactly these files."""
         ...
 
+    def write_file(self, path: Path, text: str) -> None:
+        """Write one text file, creating its folder, and leave everything beside it."""
+        ...
+
     def link_tree(self, root: Path, source: Path) -> None:
         """Make ``root`` a link to ``source``."""
         ...
