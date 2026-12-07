@@ -25,6 +25,7 @@ from never4ga.adapters.filesystem.frontmatter import (
     parse_document,
     render_document,
 )
+from never4ga.adapters.filesystem.release_check import ReleaseCheckFile
 from never4ga.adapters.filesystem.repository_locator import GitRepositoryLocator
 from never4ga.adapters.filesystem.secret_store import LocalSecretFileStore
 from never4ga.adapters.filesystem.vault_files import FileSystemVaultFileStore
@@ -46,6 +47,7 @@ __all__ = [
     "GitRepositoryLocator",
     "LocalSecretFileStore",
     "ParsedMarkdown",
+    "ReleaseCheckFile",
     "StoreProblem",
     "VaultWorkspaceMappings",
     "WorkspaceMappingFile",

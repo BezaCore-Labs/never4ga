@@ -9,7 +9,7 @@ Covers packaged documentation only. Source code under `src/` and `tests/` is ver
 | `.gitignore` | `5d93f508e89ffbf25747fe982bb9b4ad214a80cf3f6f5f635964d46bd7fb503f` | 443 |
 | `AGENTS.md` | `785468ebb06e4f44c3259b43b1d0b0bd3ad5f4d8865658ad6c40a761c77986b1` | 8160 |
 | `LICENSE` | `074e6e32c86a4c0ef8b3ed25b721ca23aca83df277cd88106ef7177c354615ff` | 10280 |
-| `README.md` | `0f7eb9425d640f6a5c182884c7799d2573b5e43e84511d7f8e5cc4241e976865` | 11126 |
+| `README.md` | `349572478096c56d646e71e44090ea026cff96f721b17ba5aa48e7047329a5d7` | 11360 |
 | `bootstrap/skills/architecture-review/SKILL.md` | `89e5f31d5c31579f26fa20d26603c78b6ebfa81f55c89b8ebec0f5d1c73b0993` | 2214 |
 | `bootstrap/skills/spec-compliance/SKILL.md` | `41f9dda83c2930241ab9e17e59dc91c819896085ac0aff5bfedfbbdc87354157` | 964 |
 | `bootstrap/skills/tdd/SKILL.md` | `6fdf20e3136a63db6db652407fb704fed22b98735f1f72d94cdc91b746df2843` | 745 |

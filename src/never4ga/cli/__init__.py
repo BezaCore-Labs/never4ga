@@ -65,6 +65,7 @@ from never4ga.client_descriptors import load_descriptors
 from never4ga.composition import (
     FileSessionStore,
     adapter_service,
+    newer_release,
     service_client,
     work_signal_provider,
     workspace_service,
@@ -737,6 +738,7 @@ def _local_doctor(
     context: _Context, level: ValidationLevel, *, check_connections: bool = False
 ) -> dict[str, Any]:
     health = _probe_connections(context) if check_connections else None
+    release = newer_release()
     if not _index_exists(context):
         # No index to report on, and asking for one would create it. `doctor`
         # observes; it does not bring derived state into existence.
@@ -749,6 +751,7 @@ def _local_doctor(
             adapters=_adapter_service(context).diagnose(),
             connection_health=health,
             configuration=retired_settings(),
+            release=release,
         ).diagnose()
     else:
         with _indexes(context) as indexes:
@@ -762,6 +765,7 @@ def _local_doctor(
                 adapters=_adapter_service(context).diagnose(),
                 connection_health=health,
                 configuration=retired_settings(),
+                release=release,
             ).diagnose()
             # `details/data-indexing-maintenance.md` section 20: the run is
             # what gives a finding its `detected_at`, so it is recorded here

@@ -44,6 +44,7 @@ from never4ga.adapters.sqlite.connection import open_index
 from never4ga.composition import (
     FileSessionStore,
     adapter_service,
+    newer_release,
     provider_factory,
     service_client,
     work_signal_provider,
@@ -635,6 +636,7 @@ class Toolbox:
         client = self._client()
         if client is not None:
             return {"vault": str(self._root), **client.doctor(level.value)}
+        release = newer_release()
         if not self._index_exists():
             found = Doctor(
                 self._files,
@@ -644,6 +646,7 @@ class Toolbox:
                 mappings=self._workspaces.mappings(),
                 adapters=adapter_service(self._root, self._files).diagnose(),
                 configuration=retired_settings(),
+                release=release,
             ).diagnose()
         else:
             with self._indexes() as indexes:
@@ -656,6 +659,7 @@ class Toolbox:
                     mappings=self._workspaces.mappings(),
                     adapters=adapter_service(self._root, self._files).diagnose(),
                     configuration=retired_settings(),
+                    release=release,
                 ).diagnose()
                 # The same act the CLI performs, in the third assembly
                 # (`core/05` section 15). Section 20's `detected_at` is a

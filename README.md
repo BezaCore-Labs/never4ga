@@ -138,7 +138,7 @@ never4ga doctor
 ## What it won't do
 
 - **Call a model for you.** It has no API key and never meters your usage. You bring the AI tools you already pay for.
-- **Send your notes anywhere.** Everything runs on your machine, and the service only listens on localhost.
+- **Send your notes anywhere.** Everything runs on your machine, and the service only listens on localhost. The one request it makes on its own is to PyPI, at most once a day, to say in `doctor` when a newer release is out. It carries nothing of yours; `NEVER4GA_NO_UPDATE_CHECK=1` or `[updates] check = false` in `config.toml` turns it off.
 - **Take over your files.** The index is disposable and rebuilt from your Markdown. Your files are the only source of truth, and nothing is committed to Git for you.
 
 <details>

@@ -562,7 +562,8 @@ Initial rules should detect:
 - parent/child workspace mismatch;
 - stale adapter deployment;
 - unmapped external repo;
-- unavailable configured PM connection.
+- unavailable configured PM connection;
+- a newer never4ga release than the installed one (`update_available`, a warning with no path; `core/05` §9, ADR-0057).
 
 **Amended 2026-11-28.** A link to a file that is not a concept, and an embedded file (an image, or `![[file.ext]]`), is resolved against the filesystem when the check runs, never through the index. A bare `[[name.ext]]` resolves by file name anywhere in the vault.
 
@@ -586,7 +587,8 @@ On file/index changes:
 - stale deadlines;
 - connection health;
 - adapter drift;
-- unresolved relation targets.
+- unresolved relation targets;
+- the update check, which asks the network at most once a day.
 
 ## Periodic heavier
 

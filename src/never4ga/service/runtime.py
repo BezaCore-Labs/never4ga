@@ -51,7 +51,7 @@ from never4ga.adapters.sqlite import (
     open_index,
 )
 from never4ga.adapters.sqlite.connection import compact as sqlite_compact
-from never4ga.composition import adapter_service, workspace_mappings
+from never4ga.composition import adapter_service, newer_release, workspace_mappings
 from never4ga.config import LocalConfig, MaintenanceSettings, ServiceEndpoint, retired_settings
 from never4ga.domain.document import VaultPath
 from never4ga.domain.identity import ConceptId
@@ -303,6 +303,7 @@ class VaultRuntime:
                 # and only `doctor` ever asks.
                 adapters=lambda: adapter_service(vault, files).diagnose(),
                 configuration=retired_settings(),
+                release=newer_release,
                 compact=lambda: sqlite_compact(connection),
             )
 

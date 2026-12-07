@@ -34,20 +34,24 @@ to the adapter, and never returned, logged or written anywhere else
 
 from __future__ import annotations
 
+import os
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import closing, contextmanager
 from datetime import datetime
 from pathlib import Path
 
+from never4ga import __version__
 from never4ga.adapters.filesystem import (
     DeploymentFile,
     FileSystemClientFileStore,
     FileSystemMarkdownStore,
     GitRepositoryLocator,
     LocalSecretFileStore,
+    ReleaseCheckFile,
     VaultWorkspaceMappings,
 )
 from never4ga.adapters.null import NullWorkspaceMappingStore
+from never4ga.adapters.pypi import PyPIReleaseFeed
 from never4ga.adapters.sqlite.session_store import SQLiteSessionStore
 from never4ga.adapters.sqlite.sessions import open_sessions
 from never4ga.adapters.sqlite.tracker_cache import SQLiteTrackerCache
@@ -55,9 +59,10 @@ from never4ga.adapters.sqlite.trackers import open_trackers
 from never4ga.adapters.work_management import provider_for, writer_for
 from never4ga.build import STARTUP_BUILD_ID, build_matches
 from never4ga.client_descriptors import load_descriptors
-from never4ga.config import LocalConfig
+from never4ga.config import NO_UPDATE_CHECK_VARIABLE, LocalConfig
 from never4ga.domain.connections import Connection
 from never4ga.domain.identity import ConceptId, SessionId, WorkItemKey
+from never4ga.domain.releases import NewerRelease
 from never4ga.domain.sessions import (
     Checkpoint,
     GivenContext,
@@ -65,7 +70,7 @@ from never4ga.domain.sessions import (
     SessionStateError,
     WorkAction,
 )
-from never4ga.errors import SessionStoreError
+from never4ga.errors import Never4gaError, SessionStoreError
 from never4ga.layout import INTEGRATIONS_DIRECTORY, SYSTEM_MANIFEST
 from never4ga.platform_paths import PlatformPaths
 from never4ga.ports.document_store import DocumentStore
@@ -78,6 +83,7 @@ from never4ga.service_client import ServiceClient, probe
 from never4ga.services import LOCAL_API_CREDENTIAL
 from never4ga.services.adapters import AdapterService
 from never4ga.services.connections import ConnectionRegistry, secret_ref_for
+from never4ga.services.releases import ReleaseCheck
 from never4ga.services.trackers import CachingWorkManagementProvider
 from never4ga.services.work_reading import ProviderFactory, WorkReadService
 from never4ga.services.work_signals import WorkManagementSignalProvider
@@ -87,6 +93,7 @@ from never4ga.services.workspaces import WorkspaceService, vault_holds
 __all__ = [
     "FileSessionStore",
     "FileTrackerCache",
+    "newer_release",
     "provider_factory",
     "service_client",
     "work_read_service",
@@ -406,6 +413,28 @@ def adapter_service(vault_root: Path, files: VaultFileStore) -> AdapterService:
         FileSystemClientFileStore(),
         home=Path.home(),
     )
+
+
+def newer_release(config: LocalConfig | None = None) -> NewerRelease | None:
+    """A newer release than this one, asked for at most once a day.
+
+    `core/05` section 9, for every root's diagnosis alike. Turned off by
+    :data:`~never4ga.config.NO_UPDATE_CHECK_VARIABLE` or ``[updates] check =
+    false``, and then nothing is asked.
+    """
+    if os.environ.get(NO_UPDATE_CHECK_VARIABLE):
+        return None
+    try:
+        settings = LocalConfig.load() if config is None else config
+    except Never4gaError:
+        return None
+    if not settings.update_check:
+        return None
+    return ReleaseCheck(
+        PyPIReleaseFeed(),
+        ReleaseCheckFile(PlatformPaths.resolve().release_check),
+        installed=__version__,
+    ).newer()
 
 
 def workspace_mappings(

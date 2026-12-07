@@ -55,6 +55,7 @@ from never4ga.domain.configuration import RetiredSetting
 from never4ga.domain.document import StoredDocument, VaultPath
 from never4ga.domain.identity import ConceptId
 from never4ga.domain.relations import CLOSES, NON_CORROBORATING, SUPERSEDED_BY
+from never4ga.domain.releases import UPDATE_AVAILABLE, NewerRelease
 from never4ga.domain.scope import WorkspaceMapping
 from never4ga.domain.vendoring import Drift
 from never4ga.errors import IdentityError, VaultPathError
@@ -214,6 +215,7 @@ class Doctor:
         adapters: Sequence[AdapterFinding] | None = None,
         connection_health: Mapping[str, ProviderHealth] | None = None,
         configuration: Sequence[RetiredSetting] = (),
+        release: NewerRelease | None = None,
     ) -> None:
         self._files = files
         self._documents = documents
@@ -225,6 +227,7 @@ class Doctor:
         self._adapters = None if adapters is None else tuple(adapters)
         self._connection_health = connection_health
         self._configuration = tuple(configuration)
+        self._release = release
 
     def diagnose(self) -> Diagnosis:
         findings: list[Finding] = []
@@ -264,6 +267,7 @@ class Doctor:
         findings.extend(self._check_navigation(concepts))
         findings.extend(self._check_workspace_views(concepts))
         findings.extend(self._check_configuration())
+        findings.extend(self._check_release())
         findings.extend(self._check_connection_health())
         findings.extend(self._check_vendored_material(concepts))
         return Diagnosis(
@@ -1712,6 +1716,26 @@ class Doctor:
                 "edit the config yourself; Never4gA never writes it",
             )
             for setting in self._configuration
+        ]
+
+    def _check_release(self) -> list[Finding]:
+        """A newer release than the one installed (`core/05` section 9).
+
+        The answer arrives as an argument, already asked for at most once a
+        day by a composition root. No path: it concerns the machine.
+        """
+        if self._release is None:
+            return []
+        return [
+            Finding(
+                UPDATE_AVAILABLE,
+                f"never4ga {self._release.latest} is available "
+                f"(installed {self._release.installed})",
+                Severity.WARNING,
+                None,
+                "upgrade the way it was installed, such as `uv tool upgrade never4ga`, "
+                "then restart the service with `never4ga service restart`",
+            )
         ]
 
     def _check_workspace_views(self, concepts: Sequence[StoredDocument]) -> list[Finding]:

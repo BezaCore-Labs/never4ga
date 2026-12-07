@@ -62,6 +62,10 @@ def isolated_platform_paths(
     # outside `tmp_path`, because a test is free to use that as a vault root and
     # count what sits in it.
     monkeypatch.chdir(nowhere_in_particular)
+    # And the update check asks PyPI (core/05 section 9). A suite that reached
+    # the network would pass or fail on whether it could; the tests of the check
+    # turn this back on with a fake feed.
+    monkeypatch.setenv("NEVER4GA_NO_UPDATE_CHECK", "1")
     return base
 
 

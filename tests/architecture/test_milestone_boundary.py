@@ -90,6 +90,9 @@ REQUIRED_PORTS = {
     # above, a finding *is* re-derivable from Markdown by running detection
     # again, so `rebuild` discarding it is correct rather than a data loss.
     "never4ga.ports.maintenance_findings": "MaintenanceFindings",
+    # Whether a newer release is out (`core/05` section 9): the one request
+    # Never4gA makes that the user did not configure, so tests never reach it.
+    "never4ga.ports.release_feed": "ReleaseFeed",
 }
 
 
