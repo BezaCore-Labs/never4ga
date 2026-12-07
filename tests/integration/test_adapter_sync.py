@@ -746,3 +746,62 @@ class TestACapabilityRemovedFromTheVaultLeavesTheClients:
         service = build(vault, home, tmp_path, [taking])
         service.apply(service.plan())
         assert sorted(p.name for p in client_agents.iterdir()) == ["keeper.md", "theirs.md"]
+
+
+class TestAnAgentIsWrittenAndRemovedAsOneFile:
+    """An agent is one file in a folder the client shares with its own.
+
+    Deploying or removing one touches that file and nothing else: the folder
+    stays when its last managed agent goes, and a file beside the agents that
+    is not text, which `read_tree` can only report as empty, keeps its bytes
+    (`core/09` section 11: sync never alters an unmanaged capability).
+    """
+
+    _BYTES = b"\x89PNG\r\n\x1a\n\x00\x00binary"
+
+    def _setup(
+        self, vault: Path, home: Path, tmp_path: Path
+    ) -> tuple[Path, Path, ClientDescriptor]:
+        agents = vault / "50_System/Agents"
+        agents.mkdir(parents=True, exist_ok=True)
+        (agents / "reviewer.md").write_text("# Reviewer\n", encoding="utf-8")
+        client_agents = home / ".probe" / "agents"
+        client_agents.mkdir(parents=True)
+        (client_agents / "picture.png").write_bytes(self._BYTES)
+        return agents, client_agents, probe_descriptor(global_agents_path="~/.probe/agents")
+
+    def test_deploying_an_agent_leaves_a_binary_file_beside_it_intact(
+        self, vault: Path, home: Path, tmp_path: Path, installed: Path
+    ) -> None:
+        _, client_agents, taking = self._setup(vault, home, tmp_path)
+        service = build(vault, home, tmp_path, [taking])
+        service.apply(service.plan())
+        assert (client_agents / "reviewer.md").exists()
+        assert (client_agents / "picture.png").read_bytes() == self._BYTES
+
+    def test_removing_an_agent_leaves_a_binary_file_beside_it_intact(
+        self, vault: Path, home: Path, tmp_path: Path, installed: Path
+    ) -> None:
+        agents, client_agents, taking = self._setup(vault, home, tmp_path)
+        service = build(vault, home, tmp_path, [taking])
+        service.apply(service.plan())
+        (agents / "reviewer.md").unlink()
+
+        service = build(vault, home, tmp_path, [taking])
+        service.apply(service.plan())
+        assert not (client_agents / "reviewer.md").exists()
+        assert (client_agents / "picture.png").read_bytes() == self._BYTES
+
+    def test_removing_the_last_agent_keeps_the_folder(
+        self, vault: Path, home: Path, tmp_path: Path, installed: Path
+    ) -> None:
+        agents, client_agents, taking = self._setup(vault, home, tmp_path)
+        (client_agents / "picture.png").unlink()
+        service = build(vault, home, tmp_path, [taking])
+        service.apply(service.plan())
+        (agents / "reviewer.md").unlink()
+
+        service = build(vault, home, tmp_path, [taking])
+        service.apply(service.plan())
+        assert client_agents.is_dir()
+        assert list(client_agents.iterdir()) == []

@@ -744,14 +744,13 @@ class AdapterService:
             agent = agents.get(name)
             if agent is None:
                 return SyncOutcome(action, False, "no canonical source")
-            # Merge, never replace. `write_tree` clears the directory first,
-            # which is right for a Skill -- the root *is* the Skill -- and
-            # catastrophic here, where the root is shared with every other
-            # agent the client has, managed or not. Replacing it would delete
-            # unmanaged capabilities, which `core/09` section 11 forbids
-            # outright.
-            beside = dict(self._client_files.read_tree(root) or {})
-            self._client_files.write_tree(root, {**beside, agent.filename: agent.text})
+            # One file, never the folder. `write_tree` clears the directory
+            # first, which is right for a Skill -- the root *is* the Skill --
+            # and wrong here, where the root is shared with every other agent
+            # the client has, managed or not. Rewriting it from `read_tree`
+            # would also turn a file that is not text into an empty one, and
+            # `core/09` section 11 forbids altering an unmanaged capability.
+            self._client_files.write_file(root / agent.filename, agent.text)
             manifest[key] = Deployment(
                 client_id=status.client_id,
                 name=action.name,
@@ -777,8 +776,7 @@ class AdapterService:
                 or tree_hash({filename: present[filename]}) != recorded.deployed_hash
             ):
                 return SyncOutcome(action, False, "retained -- edited since it was deployed")
-            remaining = {k: v for k, v in present.items() if k != filename}
-            self._client_files.write_tree(root, remaining)
+            self._client_files.remove_tree(root / filename)
             manifest.pop(key, None)
             return SyncOutcome(action, True, str(root / filename))
 

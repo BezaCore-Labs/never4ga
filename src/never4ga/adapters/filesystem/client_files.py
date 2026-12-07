@@ -66,6 +66,10 @@ class FileSystemClientFileStore:
             target.parent.mkdir(parents=True, exist_ok=True, mode=_DIRECTORY_MODE)
             target.write_text(content, encoding=_ENCODING)
 
+    def write_file(self, path: Path, text: str) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True, mode=_DIRECTORY_MODE)
+        path.write_text(text, encoding=_ENCODING)
+
     def link_tree(self, root: Path, source: Path) -> None:
         self.remove_tree(root)
         root.parent.mkdir(parents=True, exist_ok=True, mode=_DIRECTORY_MODE)
