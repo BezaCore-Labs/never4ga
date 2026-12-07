@@ -319,7 +319,16 @@ Examples:
 - local service port;
 - adapter deployment state;
 - connection names/base URLs;
-- secret references.
+- secret references;
+- the last answer to the update check, and whether the check is turned off.
+
+## Update check
+
+**Added 2026-12-06 by ADR-0057.** A diagnosis asks PyPI's JSON API for the latest never4ga release at most once a day, with a timeout of a few seconds, and keeps the answer and its time in XDG state. The service's periodic diagnosis normally asks; `never4ga doctor` asks only when the stored answer is more than a day old. A newer release is reported as the `update_available` finding.
+
+- Offline, a failed request or an unreadable answer produces no finding and is retried at the next diagnosis.
+- `NEVER4GA_NO_UPDATE_CHECK=1`, or the setting in machine-local configuration, turns it off.
+- The request carries no vault content, identifier or usage data. Never4gA never upgrades itself.
 
 ## Secrets
 

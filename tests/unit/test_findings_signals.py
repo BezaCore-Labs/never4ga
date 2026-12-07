@@ -163,3 +163,24 @@ class TestWhenItRuns:
         provider = FindingsSignalProvider(ledger)
         assert provider.supports(request(ContextDepth.STARTUP))
         assert not provider.supports(request(ContextDepth.FOCUSED))
+
+
+class TestAMachineFindingIsListedEverywhere:
+    """`update_available` concerns the machine, not the vault (`core/07` Stage F)."""
+
+    def test_it_is_listed_in_any_workspace(self, ledger: InMemoryMaintenanceFindings) -> None:
+        finding(
+            ledger,
+            None,
+            rule="update_available",
+            message="never4ga 9.9.9 is available (installed 0.0.1)",
+        )
+        found = signals(ledger)
+        assert [item["rule"] for item in found["vault_health.items"]] == ["update_available"]
+        assert "vault_health.elsewhere" not in found
+
+    def test_another_finding_with_no_path_is_still_only_counted(
+        self, ledger: InMemoryMaintenanceFindings
+    ) -> None:
+        finding(ledger, None, rule="config_names_a_retired_setting", message="x")
+        assert signals(ledger) == {"vault_health.elsewhere": 1}

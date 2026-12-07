@@ -20,6 +20,7 @@ from typing import Final
 from never4ga.domain.context import ContextDepth, ContextRequest
 from never4ga.domain.document import VaultPath
 from never4ga.domain.provenance import AcquisitionReason, AcquisitionStage
+from never4ga.domain.releases import UPDATE_AVAILABLE
 from never4ga.domain.scope import ResolvedScope
 from never4ga.domain.signals import MAX_SIGNAL_TEXT_LENGTH, ContextSignal, SignalValue
 from never4ga.layout import CHILD_WORKSPACE_DIRECTORY
@@ -40,6 +41,10 @@ _ELLIPSIS: Final = "…"
 #: Not one of core/07 section 12's codes, so it declares its stage: the ledger
 #: is the vault's own derived metadata, read without a model.
 _REASON_CODE: Final = "open_finding"
+
+#: Findings about the machine rather than the vault, listed in every
+#: workspace's pack (`core/07` Stage F).
+_MACHINE_RULES: Final = frozenset({UPDATE_AVAILABLE})
 
 
 class FindingsSignalProvider:
@@ -64,7 +69,7 @@ class FindingsSignalProvider:
             return (self._signal("vault_health.unavailable", True, reason),)
 
         found = self._findings.open_findings()
-        here = [f for f in found if _inside(f.path, directory)]
+        here = [f for f in found if f.rule in _MACHINE_RULES or _inside(f.path, directory)]
         elsewhere = len(found) - len(here)
         here.sort(key=lambda f: f.detected_at, reverse=True)
         here.sort(key=lambda f: _ORDER.index(f.severity))

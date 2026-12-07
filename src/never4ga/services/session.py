@@ -23,6 +23,7 @@ from dataclasses import dataclass
 
 from never4ga.domain.configuration import RetiredSetting
 from never4ga.domain.identity import ConceptId
+from never4ga.domain.releases import NewerRelease
 from never4ga.ports.document_store import DocumentStore
 from never4ga.ports.graph_index import GraphIndex
 from never4ga.ports.index_state import IndexState
@@ -83,6 +84,9 @@ class VaultSession:
     #: must pass it or `doctor` would answer differently depending on which
     #: interface asked.
     configuration: Sequence[RetiredSetting] = ()
+    #: Whether a newer release is out (`core/05` section 9). A means of
+    #: answering, like :attr:`adapters`, because it may ask the network.
+    release: Callable[[], NewerRelease | None] | None = None
     #: How this session's derived store gives its disk back. Injected
     #: because compaction is backend-specific and a service is written against
     #: ports: `VACUUM` is SQLite's word, and a future PostgreSQL projection
@@ -124,6 +128,7 @@ class VaultSession:
             mappings=self.mappings.load() if self.mappings is not None else (),
             adapters=None if self.adapters is None else self.adapters(),
             configuration=self.configuration,
+            release=None if self.release is None else self.release(),
         )
 
     def rebuild(self) -> IndexRun:

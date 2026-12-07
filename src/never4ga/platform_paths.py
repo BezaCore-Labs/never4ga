@@ -61,6 +61,8 @@ WORKSPACES_FILE: Final = "workspaces.json"
 #: client, and the hashes that make drift detectable. Durable, like the
 #: mappings: losing it hands every deployed Skill over as unmanaged.
 DEPLOYMENTS_FILE: Final = "deployments.json"
+#: The last answer to the update check (core/05 section 9). A cache.
+RELEASE_CHECK_FILE: Final = "release-check.json"
 
 #: The extension registry (core/09 section 5), as far as it exists: what this
 #: machine adopted, and when. Machine-local because a repository checkout is.
@@ -126,6 +128,11 @@ class PlatformPaths:
     def deployments_file(self) -> Path:
         """The core/04 section 25 ownership manifest. Never in the vault."""
         return self.state / DEPLOYMENTS_FILE
+
+    @property
+    def release_check(self) -> Path:
+        """The last answer to the update check (core/05 section 9)."""
+        return self.state / RELEASE_CHECK_FILE
 
     @property
     def extensions_file(self) -> Path:

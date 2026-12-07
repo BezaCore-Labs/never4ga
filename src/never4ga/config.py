@@ -34,6 +34,7 @@ from never4ga.platform_paths import PlatformPaths
 __all__ = [
     "CONFIG_FILENAME",
     "DEFAULT_PORT",
+    "NO_UPDATE_CHECK_VARIABLE",
     "RETIRED_SETTINGS",
     "VAULT_ENVIRONMENT_VARIABLE",
     "LocalConfig",
@@ -41,6 +42,9 @@ __all__ = [
     "ServiceEndpoint",
     "default_vault_root",
 ]
+
+#: Set to anything but empty, it turns the update check off (core/05 section 9).
+NO_UPDATE_CHECK_VARIABLE: Final = "NEVER4GA_NO_UPDATE_CHECK"
 
 #: Top-level keys Never4gA used to read and no longer does, and why.
 #:
@@ -156,6 +160,10 @@ class LocalConfig:
     vault: Path | None = None
     service: ServiceEndpoint = field(default_factory=ServiceEndpoint)
     maintenance: MaintenanceSettings = field(default_factory=MaintenanceSettings)
+    #: Whether a diagnosis asks for the latest release (core/05 section 9).
+    #: ``[updates] check = false`` turns it off, as does the environment
+    #: variable :data:`NO_UPDATE_CHECK_VARIABLE`.
+    update_check: bool = True
     #: Keys found in the file that no longer do anything. Carried rather
     #: than acted on: Never4gA reads this file and never writes it, so the most
     #: it can do is hand the fact to `doctor` and let a person delete the block.
@@ -194,12 +202,22 @@ class LocalConfig:
             vault=_vault_path(document.get("vault"), where),
             service=_endpoint(document.get("service", {}), where),
             maintenance=_maintenance(document.get("maintenance", {}), where),
+            update_check=_update_check(document.get("updates", {}), where),
             retired=tuple(
                 RetiredSetting(key, reason)
                 for key, reason in RETIRED_SETTINGS.items()
                 if key in document
             ),
         )
+
+
+def _update_check(section: Any, where: str) -> bool:
+    if not isinstance(section, dict):
+        raise ConfigurationError(f"[updates]{where} must be a table")
+    value = section.get("check", True)
+    if not isinstance(value, bool):
+        raise ConfigurationError(f"[updates] check{where} must be true or false")
+    return value
 
 
 def _maintenance(section: Any, where: str) -> MaintenanceSettings:
