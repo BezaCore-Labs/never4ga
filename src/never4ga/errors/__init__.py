@@ -17,6 +17,7 @@ __all__ = [
     "ContextBudgetError",
     "DuplicateConceptIdError",
     "ExtensionOwnershipError",
+    "FolderMappingError",
     "IdentityError",
     "Never4gaError",
     "PathNotVisibleError",
@@ -171,6 +172,16 @@ class RepositoryMarkerError(Never4gaError):
     Refused rather than ignored. A marker that is present but unreadable is a
     mistake worth surfacing: treating it as absent would silently fall back to
     the registry and hide the fact that somebody wrote something wrong.
+    """
+
+
+class FolderMappingError(Never4gaError):
+    """A directory cannot be mapped as a plain folder.
+
+    core/04 section 13. A folder mapping is for a directory that is no
+    repository. One inside a repository would never be consulted, because
+    resolution there goes by the repository, and one that does not exist
+    would be a mapping to nothing.
     """
 
 

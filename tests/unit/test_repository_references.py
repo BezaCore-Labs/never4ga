@@ -420,3 +420,51 @@ def _synced(vault: Path) -> FakeRepositoryLocator:
     sync = RepositoryPointerSync(locator, (mapping,), ())
     sync.apply(sync.plan())
     return locator
+
+
+FOLDER = PurePath("/home/user/Projects/Acme")
+
+
+def diagnose_folder(vault: Path, locator: FakeRepositoryLocator) -> list[str]:
+    return [
+        f.code
+        for f in Doctor(
+            FileSystemVaultFileStore(vault),
+            FileSystemMarkdownStore(vault),
+            now=fixed_clock,
+            repositories=locator,
+            mappings=[
+                WorkspaceMapping(
+                    workspace_id=ConceptId.parse(WORKSPACE_ID),
+                    workspace_path=VaultPath.parse(WORKSPACE_PATH),
+                    folder=FOLDER,
+                )
+            ],
+        )
+        .diagnose()
+        .findings
+    ]
+
+
+class TestAMappedPlainFolder:
+    """A folder is checked for being there, and for nothing a repository is.
+
+    Nothing is written into a plain folder (core/04 section 13), so it has no
+    pointer to be missing and no agent file to read.
+    """
+
+    def test_a_folder_that_is_there_produces_nothing(self, vault: Path) -> None:
+        found = diagnose_folder(vault, FakeRepositoryLocator())
+        assert "folder_absent" not in found
+        assert "repository_absent" not in found
+        assert "agent_pointer_missing" not in found
+
+    def test_a_folder_that_is_gone_is_one_finding(self, vault: Path) -> None:
+        found = diagnose_folder(vault, FakeRepositoryLocator(hidden=[FOLDER]))
+        assert found.count("folder_absent") == 1
+        assert "repository_absent" not in found
+
+    def test_an_agent_file_in_a_folder_is_not_read(self, vault: Path) -> None:
+        locator = FakeRepositoryLocator()
+        locator.put_file(FOLDER, "AGENTS.md", "Read [the guide](docs/gone.md).\n")
+        assert "repository_reference_broken" not in diagnose_folder(vault, locator)

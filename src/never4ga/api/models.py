@@ -537,6 +537,14 @@ class WorkspaceMappingModel(_Model):
     workspace_path: str
     repository_root: str | None
     parent_id: str | None
+    folder: str | None = Field(
+        default=None,
+        description="A mapped plain folder, when the mapping is no repository's.",
+    )
+    kind: str = Field(
+        default="workspace",
+        description="`workspace`, or `life_area` when the mapping names a life area.",
+    )
 
     @classmethod
     def of(cls, mapping: WorkspaceMapping) -> WorkspaceMappingModel:
@@ -547,6 +555,8 @@ class WorkspaceMappingModel(_Model):
                 str(mapping.repository_root) if mapping.repository_root is not None else None
             ),
             parent_id=str(mapping.parent_id) if mapping.parent_id is not None else None,
+            folder=str(mapping.folder) if mapping.folder is not None else None,
+            kind=mapping.kind.value,
         )
 
 
@@ -573,6 +583,17 @@ class ResolvedScopeModel(_Model):
     parent_chain: list[str]
     reason: ReasonModel
     conflicts: list[str]
+    folder: str | None = Field(
+        default=None,
+        description="The mapped plain folder the scope resolved through, when it was one.",
+    )
+    kind: str = Field(
+        default="workspace",
+        description=(
+            "`workspace`, or `life_area`: `workspace_id` and `workspace_path` then "
+            "name the area and its `area.md`."
+        ),
+    )
 
     @classmethod
     def of(cls, resolution: ScopeResolution) -> ResolvedScopeModel:
@@ -586,6 +607,8 @@ class ResolvedScopeModel(_Model):
             parent_chain=[str(parent) for parent in scope.parent_chain],
             reason=ReasonModel.of(scope.reason),
             conflicts=list(resolution.conflicts),
+            folder=str(scope.folder) if scope.folder is not None else None,
+            kind=scope.kind.value,
         )
 
 

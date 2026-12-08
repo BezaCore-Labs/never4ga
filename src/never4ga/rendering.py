@@ -136,6 +136,8 @@ def scope_pack(depth: str, pack: ContextPack, resolution: ScopeResolution) -> di
             "parent_chain": [str(parent) for parent in scope.parent_chain],
             "reason": reason(scope.reason),
             "conflicts": list(resolution.conflicts),
+            "folder": str(scope.folder) if scope.folder is not None else None,
+            "kind": scope.kind.value,
         },
         "items": [
             {
@@ -194,7 +196,7 @@ def scope_pack(depth: str, pack: ContextPack, resolution: ScopeResolution) -> di
 
 
 def resolved_scope(resolution: ScopeResolution) -> dict[str, Any]:
-    """Which workspace a directory belongs to, and why.
+    """Which workspace or life area a directory belongs to, and why.
 
     A flatter shape than :func:`scope_pack`'s ``scope`` member and deliberately
     so: this answers a question a person asked, and that one describes a pack.
@@ -204,6 +206,8 @@ def resolved_scope(resolution: ScopeResolution) -> dict[str, Any]:
         "workspace": str(scope.workspace_id),
         "workspace_path": str(scope.workspace_path),
         "repository_root": str(scope.repository_root) if scope.repository_root else None,
+        "folder": str(scope.folder) if scope.folder else None,
+        "kind": scope.kind.value,
         "parent_chain": [str(parent) for parent in scope.parent_chain],
         "reason": {"code": str(scope.reason.code), "detail": scope.reason.detail},
         "conflicts": list(resolution.conflicts),

@@ -87,13 +87,14 @@ from never4ga.domain.context import (
     ReferenceReason,
     terms_from_task,
 )
-from never4ga.domain.document import VaultPath
+from never4ga.domain.document import StoredDocument, VaultPath
 from never4ga.domain.extensions import SyncActionKind
 from never4ga.domain.identity import ConceptId, SessionId
-from never4ga.domain.scope import ScopeRequest
+from never4ga.domain.scope import ScopeKind, ScopeRequest, WorkspaceMapping
 from never4ga.domain.sessions import SessionStateError
 from never4ga.domain.vendoring import Origin, OriginKind
 from never4ga.errors import (
+    FolderMappingError,
     IdentityError,
     Never4gaError,
     RepositoryMarkerError,
@@ -1716,25 +1717,38 @@ _REFERENCE_PHRASES: Final[Mapping[str, str]] = {
 
 
 def _workspace_map(context: _Context, arguments: argparse.Namespace) -> int:
-    """Record that a repository on this machine is a workspace.
+    """Record that a repository or a plain folder on this machine is a workspace.
 
     The user names a workspace; where it lives in the vault is looked up rather
     than typed, and so is its parent -- so the registry's parent chain is the
     vault's, and cannot drift from it by being entered twice.
     """
     document = context.documents.get(ConceptId.parse(arguments.workspace))
-    if document is None or document.frontmatter.get("type") != "workspace":
+    if document is None or document.frontmatter.get("type") != ScopeKind.WORKSPACE.value:
+        is_area = (
+            document is not None and document.frontmatter.get("type") == ScopeKind.LIFE_AREA.value
+        )
         context.reporter.fail(
             StructuredError(
                 "workspace_not_found",
-                f"no workspace with id {arguments.workspace}",
+                f"{arguments.workspace} is a life area, not a workspace"
+                if is_area
+                else f"no workspace with id {arguments.workspace}",
                 {"id": arguments.workspace},
-                repair_hint="run `never4ga workspace list` to see what exists",
+                repair_hint=(
+                    "a life area takes a folder with "
+                    "`never4ga life-area map <area-id> --folder <path>`"
+                    if is_area
+                    else "run `never4ga workspace list` to see what exists"
+                ),
             )
         )
         return EXIT_FAILED
 
-    requested = Path(arguments.repo).expanduser().resolve()
+    if arguments.folder is not None:
+        return _map_folder(context, document, arguments.folder, ScopeKind.WORKSPACE)
+
+    requested = Path(arguments.repo or ".").expanduser().resolve()
     root = GitRepositoryLocator().repository_root(requested)
     if root is None:
         context.reporter.fail(
@@ -1742,7 +1756,10 @@ def _workspace_map(context: _Context, arguments: argparse.Namespace) -> int:
                 "not_a_repository",
                 f"{requested} is not inside a repository",
                 {"path": str(requested)},
-                repair_hint="map the repository root, or run this inside a repository",
+                repair_hint=(
+                    "map the repository root, or run this inside a repository; a "
+                    "directory that is no repository is mapped with --folder <path>"
+                ),
             )
         )
         return EXIT_FAILED
@@ -1760,6 +1777,7 @@ def _workspace_map(context: _Context, arguments: argparse.Namespace) -> int:
             "workspace": str(mapping.workspace_id),
             "workspace_path": str(mapping.workspace_path),
             "repository_root": str(root),
+            "folder": None,
             "parent": str(mapping.parent_id) if mapping.parent_id else None,
             "ships_agent_contract": mapping.ships_agent_contract,
         },
@@ -1769,21 +1787,116 @@ def _workspace_map(context: _Context, arguments: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def _map_folder(context: _Context, document: StoredDocument, folder: str, kind: ScopeKind) -> int:
+    """Record a plain folder for a workspace or a life area, and say so.
+
+    One path for both commands, so what a folder may be is decided once, in
+    the service, and the two differ only in what they call the thing mapped.
+    """
+    requested = Path(folder).expanduser().resolve()
+    parent = document.frontmatter.get("parent")
+    try:
+        mapping = context.workspaces.map_folder(
+            scope_id=document.concept_id,
+            scope_path=document.path,
+            folder=requested,
+            parent_id=ConceptId.parse(str(parent)) if parent else None,
+            kind=kind,
+        )
+    except FolderMappingError as error:
+        context.reporter.fail(
+            StructuredError(
+                "folder_not_mappable",
+                str(error),
+                {"path": str(requested)},
+                repair_hint=(
+                    "name a directory that exists and is outside any repository; "
+                    "a repository is mapped with `never4ga workspace map <id> --repo <path>`"
+                ),
+            )
+        )
+        return EXIT_FAILED
+
+    title = document.frontmatter.get("title")
+    if kind is ScopeKind.LIFE_AREA:
+        context.reporter.emit(
+            {
+                "life_area": str(mapping.workspace_id),
+                "area_path": str(mapping.workspace_path),
+                "folder": str(requested),
+            },
+            f"mapped {requested} to the life area {title} ({mapping.workspace_id})",
+        )
+        return EXIT_OK
+    context.reporter.emit(
+        {
+            "workspace": str(mapping.workspace_id),
+            "workspace_path": str(mapping.workspace_path),
+            "repository_root": None,
+            "folder": str(requested),
+            "parent": str(mapping.parent_id) if mapping.parent_id else None,
+            "ships_agent_contract": False,
+        },
+        f"mapped the folder {requested} to {title} ({mapping.workspace_id})",
+    )
+    return EXIT_OK
+
+
+def _life_area_map(context: _Context, arguments: argparse.Namespace) -> int:
+    """Record that a plain folder on this machine stands for a life area.
+
+    A session started there resolves to the area and gets its pack (core/07
+    Stage A). An area is a scope and never a workspace (core/01 section 7),
+    so it has a verb of its own and takes a folder only.
+    """
+    document = context.documents.get(ConceptId.parse(arguments.area))
+    if document is None or document.frontmatter.get("type") != ScopeKind.LIFE_AREA.value:
+        is_workspace = (
+            document is not None and document.frontmatter.get("type") == ScopeKind.WORKSPACE.value
+        )
+        context.reporter.fail(
+            StructuredError(
+                "life_area_not_found",
+                f"{arguments.area} is a workspace, not a life area"
+                if is_workspace
+                else f"no life area with id {arguments.area}",
+                {"id": arguments.area},
+                repair_hint=(
+                    "a workspace takes a folder with "
+                    "`never4ga workspace map <workspace-id> --folder <path>`"
+                    if is_workspace
+                    else "an area's id is in the frontmatter of its `area.md`"
+                ),
+            )
+        )
+        return EXIT_FAILED
+    return _map_folder(context, document, arguments.folder, ScopeKind.LIFE_AREA)
+
+
 def _workspace_unmap(context: _Context, arguments: argparse.Namespace) -> int:
     workspace_id = ConceptId.parse(arguments.workspace)
-    if not context.workspaces.unmap(workspace_id):
+    folder = Path(arguments.folder).expanduser().resolve() if arguments.folder else None
+    if not context.workspaces.unmap(workspace_id, folder=folder):
         context.reporter.fail(
             StructuredError(
                 "not_mapped",
-                f"workspace {workspace_id} is not mapped on this machine",
+                f"{folder} is not a folder mapped to {workspace_id} on this machine"
+                if folder is not None
+                else f"workspace {workspace_id} is not mapped on this machine",
                 {"id": str(workspace_id)},
                 repair_hint="run `never4ga workspace mappings` to see what is",
             )
         )
         return EXIT_FAILED
     context.reporter.emit(
-        {"workspace": str(workspace_id), "unmapped": True},
-        f"unmapped {workspace_id}",
+        {
+            "workspace": str(workspace_id),
+            "folder": str(folder) if folder is not None else None,
+            "unmapped": True,
+        },
+        f"unmapped {folder} from {workspace_id}"
+        if folder is not None
+        else f"unmapped {workspace_id}",
     )
     return EXIT_OK
 
@@ -1799,17 +1912,33 @@ def _workspace_mappings(context: _Context, _: argparse.Namespace) -> int:
                     "repository_root": (
                         str(mapping.repository_root) if mapping.repository_root else None
                     ),
+                    "folder": str(mapping.folder) if mapping.folder else None,
+                    "kind": mapping.kind.value,
                     "parent": str(mapping.parent_id) if mapping.parent_id else None,
                 }
                 for mapping in mappings
             ]
         },
         bullet_list(
-            [f"{mapping.repository_root}  ->  {mapping.workspace_path}" for mapping in mappings],
-            "no repositories are mapped on this machine",
+            [f"{_mapped_place(mapping)}  ->  {mapping.workspace_path}" for mapping in mappings],
+            "nothing is mapped on this machine",
         ),
     )
     return EXIT_OK
+
+
+#: How `workspace resolve` names what it found, padded to one column.
+_SCOPE_LABEL: Final[Mapping[ScopeKind, str]] = {
+    ScopeKind.WORKSPACE: "workspace:",
+    ScopeKind.LIFE_AREA: "life area:",
+}
+
+
+def _mapped_place(mapping: WorkspaceMapping) -> str:
+    """Where a mapping sits on this machine, saying when it is a plain folder."""
+    if mapping.folder is not None:
+        return f"{mapping.folder} (folder)"
+    return str(mapping.repository_root)
 
 
 def _workspace_resolve(context: _Context, arguments: argparse.Namespace) -> int:
@@ -1823,18 +1952,11 @@ def _workspace_resolve(context: _Context, arguments: argparse.Namespace) -> int:
 
     scope = resolution.scope
     context.reporter.emit(
-        {
-            "workspace": str(scope.workspace_id),
-            "workspace_path": str(scope.workspace_path),
-            "repository_root": str(scope.repository_root) if scope.repository_root else None,
-            "parent_chain": [str(parent) for parent in scope.parent_chain],
-            "reason": {"code": str(scope.reason.code), "detail": scope.reason.detail},
-            "conflicts": list(resolution.conflicts),
-        },
+        rendering.resolved_scope(resolution),
         "\n".join(
             [
                 f"{scope.workspace_path}",
-                f"  workspace: {scope.workspace_id}",
+                f"  {_SCOPE_LABEL[scope.kind]} {scope.workspace_id}",
                 f"  because:   {scope.reason.code} ({scope.reason.detail})",
                 f"  parents:   {len(scope.parent_chain)}",
                 *(f"  conflict:  {conflict}" for conflict in resolution.conflicts),
@@ -3782,10 +3904,19 @@ def _add_workspace_commands(commands: Any) -> None:
     show.add_argument("workspace", help="workspace id")
     show.set_defaults(handler=_workspace_show)
 
-    mapping = actions.add_parser("map", help="map a repository on this machine to a workspace")
+    mapping = actions.add_parser(
+        "map", help="map a repository or a plain folder on this machine to a workspace"
+    )
     mapping.add_argument("workspace", help="workspace id")
-    mapping.add_argument(
-        "--repo", default=".", help="a path in the repository to map (default: cwd)"
+    place = mapping.add_mutually_exclusive_group()
+    place.add_argument("--repo", help="a path in the repository to map (default: cwd)")
+    place.add_argument(
+        "--folder",
+        help=(
+            "a directory that is no repository: one holding several, or documents "
+            "kept outside Git. A working directory under it, in no repository, "
+            "resolves to this workspace"
+        ),
     )
     mapping.add_argument(
         "--ships-agent-contract",
@@ -3822,11 +3953,19 @@ def _add_workspace_commands(commands: Any) -> None:
     )
     linking.set_defaults(handler=_workspace_link)
 
-    unmapping = actions.add_parser("unmap", help="forget a repository mapping")
-    unmapping.add_argument("workspace", help="workspace id")
+    unmapping = actions.add_parser(
+        "unmap", help="forget where a workspace or a life area is on this machine"
+    )
+    unmapping.add_argument("workspace", help="workspace or life area id")
+    unmapping.add_argument(
+        "--folder",
+        help="forget only this plain folder, and keep the repositories mapped beside it",
+    )
     unmapping.set_defaults(handler=_workspace_unmap)
 
-    mappings = actions.add_parser("mappings", help="list this machine's repository mappings")
+    mappings = actions.add_parser(
+        "mappings", help="list the repositories and folders mapped on this machine"
+    )
     mappings.set_defaults(handler=_workspace_mappings)
 
     resolve = actions.add_parser("resolve", help="which workspace a directory belongs to")
@@ -4424,3 +4563,12 @@ def _add_creation_commands(commands: Any) -> None:
     create_area.add_argument("--description")
     _add_producer_session(create_area)
     create_area.set_defaults(handler=_life_area_create)
+
+    map_area = life_actions.add_parser(
+        "map", help="map a plain folder on this machine to a life area"
+    )
+    map_area.add_argument("area", help="life area id")
+    map_area.add_argument(
+        "--folder", default=".", help="the directory that stands for the area (default: cwd)"
+    )
+    map_area.set_defaults(handler=_life_area_map)

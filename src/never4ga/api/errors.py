@@ -37,6 +37,7 @@ from never4ga.errors import (
     ContextBudgetError,
     DuplicateConceptIdError,
     ExtensionOwnershipError,
+    FolderMappingError,
     IdentityError,
     Never4gaError,
     PathNotVisibleError,
@@ -235,6 +236,13 @@ STATUS_BY_ERROR: Final[dict[type[Never4gaError], MappedError]] = {
         False,
         "the concept did not validate, or its location is not where its type belongs "
         "(core/01); the report says which",
+    ),
+    FolderMappingError: MappedError(
+        422,
+        "folder_not_mappable",
+        False,
+        "name a directory that exists and is outside any repository; a repository "
+        "is mapped as one (core/04 section 13)",
     ),
     ProviderUnavailableError: MappedError(
         503,

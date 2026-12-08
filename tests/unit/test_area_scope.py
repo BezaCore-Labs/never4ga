@@ -40,8 +40,8 @@ REPO = PurePosixPath("/home/user/Projects/cs-201")
 
 @pytest.fixture
 def registry() -> WorkspaceRegistry:
-    # The registry holds workspaces only; an area is never a mapping. The
-    # course names the area as its parent, which is all the chain has to go on.
+    # Only the course is mapped here. It names the area as its parent, which is
+    # all the chain has to go on.
     registry = WorkspaceRegistry()
     registry.register(
         WorkspaceMapping(

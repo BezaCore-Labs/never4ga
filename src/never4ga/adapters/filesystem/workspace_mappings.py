@@ -26,7 +26,7 @@ from typing import Any, Final
 
 from never4ga.domain.document import VaultPath
 from never4ga.domain.identity import ConceptId
-from never4ga.domain.scope import WorkspaceMapping
+from never4ga.domain.scope import ScopeKind, WorkspaceMapping
 from never4ga.errors import WorkspaceMappingStoreError
 
 __all__ = ["VaultWorkspaceMappings", "WorkspaceMappingFile"]
@@ -106,12 +106,17 @@ class WorkspaceMappingFile:
         try:
             repository_root = entry.get("repository_root")
             parent = entry.get("parent")
+            # Absent from a file written before a folder could be mapped, and
+            # an entry without them is a workspace's repository, as it was.
+            folder = entry.get("folder")
             return WorkspaceMapping(
                 workspace_id=ConceptId.parse(str(entry["id"])),
                 workspace_path=VaultPath.parse(str(entry["path"])),
                 repository_root=None if repository_root is None else PurePath(str(repository_root)),
                 parent_id=None if parent is None else ConceptId.parse(str(parent)),
                 ships_agent_contract=bool(entry.get("ships_agent_contract", False)),
+                folder=None if folder is None else PurePath(str(folder)),
+                kind=ScopeKind(str(entry.get("kind", ScopeKind.WORKSPACE.value))),
             )
         except KeyError as error:
             raise WorkspaceMappingStoreError(
@@ -134,6 +139,8 @@ class WorkspaceMappingFile:
             ),
             "parent": None if mapping.parent_id is None else str(mapping.parent_id),
             "ships_agent_contract": mapping.ships_agent_contract,
+            "folder": None if mapping.folder is None else str(mapping.folder),
+            "kind": mapping.kind.value,
         }
 
     def _write(self, payload: str) -> None:
@@ -224,10 +231,14 @@ class VaultWorkspaceMappings:
         return tuple(mapping for mapping in machine if self._claims(mapping))
 
 
-def _slot(mapping: WorkspaceMapping) -> PurePath | ConceptId:
-    """What one entry occupies: its repository, or its workspace if it has none.
+def _slot(mapping: WorkspaceMapping) -> tuple[str, PurePath | ConceptId]:
+    """What one entry occupies: its repository, its folder, or failing both its scope.
 
-    The same rule `WorkspaceService.map` replaces by, so a newer entry displaces
-    an older one here exactly when a re-map would have.
+    The same rule `WorkspaceService.map` and `map_folder` replace by, so a
+    newer entry displaces an older one here exactly when a re-map would have.
     """
-    return mapping.repository_root if mapping.repository_root is not None else mapping.workspace_id
+    if mapping.repository_root is not None:
+        return ("repository", mapping.repository_root)
+    if mapping.folder is not None:
+        return ("folder", mapping.folder)
+    return ("scope", mapping.workspace_id)

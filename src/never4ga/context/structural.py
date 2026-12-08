@@ -25,10 +25,11 @@ from never4ga.domain.context import ContextItem, PackCategory
 from never4ga.domain.document import StoredDocument
 from never4ga.domain.identity import ConceptId
 from never4ga.domain.provenance import AcquisitionReason, ReasonCode
-from never4ga.domain.scope import ResolvedScope
+from never4ga.domain.scope import ResolvedScope, ScopeKind
 from never4ga.layout import VaultRoot
 from never4ga.ports.document_store import DocumentStore
 from never4ga.ports.metadata_index import MetadataIndex, MetadataQuery, MetadataRecord
+from never4ga.schema import FINISHED_WORKSPACE_LIFECYCLES
 
 __all__ = [
     "DEEP_REACH",
@@ -42,6 +43,9 @@ __all__ = [
 #: Priority bands, ascending: 0 is read first and survives the tightest budget.
 #: The workspace and its parents occupy 0 upward, one per generation, so the
 #: bands start well clear of MAX_PARENT_DEPTH.
+#: The workspaces under a life area, straight after the area's own page: they
+#: are what the area holds, read before any rule or ruling.
+CHILD_BAND: Final = 40
 CONTEXT_BAND: Final = 50
 STANDARD_BAND: Final = 100
 
@@ -259,6 +263,7 @@ class StructuralContext:
         """
         items = [
             *self._workspace_items(scope),
+            *self._child_items(scope),
             *self._context_items(scope),
             *self._standard_items(scope),
             *self._goal_items(scope),
@@ -627,12 +632,54 @@ class StructuralContext:
             items.append(
                 self._item(
                     record,
-                    category=PackCategory.WORKSPACE if priority == 0 else PackCategory.PARENT,
+                    category=_own_page(scope) if priority == 0 else PackCategory.PARENT,
                     priority=priority,
                     reason=reason,
                 )
             )
         return items
+
+    def _child_items(self, scope: ResolvedScope) -> list[ContextItem]:
+        """The workspaces under a life area, each by name (core/07 section 10).
+
+        Only for a pack scoped to an area. An area is carried rather than
+        pursued, and the bounded pursuits under it are most of what it holds,
+        so a session starting there is told what they are. A workspace's own
+        pack does not list its children: its page already says what it is.
+
+        Named and never carried. A workspace's context, decisions and open
+        work are delivered by starting in it, and an area with ten of them
+        would otherwise open every session with ten projects' state. Each
+        carries its `description`, as a standard listed without its body does,
+        so the reader knows which one to open.
+
+        Every one that is not archived is named, live ones first (core/03
+        section 5.1): a finished course is still part of what the area holds.
+        The line under each leads with its lifecycle, so a finished one is not
+        mistaken for work in hand.
+        """
+        if scope.kind is not ScopeKind.LIFE_AREA:
+            return []
+        area = str(scope.workspace_id)
+        records = [
+            record
+            for record in self._metadata_index.query(MetadataQuery(types=("workspace",)))
+            if not is_detached(record) and str(record.extra.get("parent", "")).strip() == area
+        ]
+        ordered = sorted(records, key=lambda r: str(r.path))
+        ordered.sort(key=lambda r: r.lifecycle in FINISHED_WORKSPACE_LIFECYCLES)
+        return [
+            replace(
+                self._item(
+                    record,
+                    category=PackCategory.CHILD,
+                    priority=CHILD_BAND + min(rank, CONTEXT_BAND - CHILD_BAND - 1),
+                    reason=AcquisitionReason.of(ReasonCode.METADATA_FILTER, detail="parent"),
+                ).as_reference(),
+                description=_child_summary(record),
+            )
+            for rank, record in enumerate(ordered)
+        ]
 
     def _item(
         self,
@@ -661,6 +708,11 @@ class StructuralContext:
         return self._document_store.get(record.concept_id)
 
 
+def _own_page(scope: ResolvedScope) -> PackCategory:
+    """What the scope's own manifest is called: a workspace, or a life area."""
+    return PackCategory.LIFE_AREA if scope.kind is ScopeKind.LIFE_AREA else PackCategory.WORKSPACE
+
+
 def _phase_detail(record: MetadataRecord) -> str:
     phase = record.extra.get("phase")
     named = f", phase {phase}" if isinstance(phase, str) and phase.strip() else ""
@@ -674,6 +726,12 @@ def _description(record: MetadataRecord) -> str | None:
     return value.strip()
 
 
+def _child_summary(record: MetadataRecord) -> str | None:
+    """A workspace under an area in one line: its lifecycle, then what it is."""
+    parts = [part for part in (record.lifecycle, _description(record)) if part]
+    return ": ".join(parts) or None
+
+
 def _is_required(
     item: ContextItem,
     scope: ResolvedScope,
@@ -684,9 +742,16 @@ def _is_required(
 
     The workspace and its parents' pages, every context document -- a startup
     reaches only the workspace's own `Context/` -- the newest handoff, and the
-    standards `never4ga.context.required` names.
+    standards `never4ga.context.required` names. A life area's page stands
+    where a workspace's does, and the workspaces under it are named, not
+    required.
     """
-    if item.category in (PackCategory.WORKSPACE, PackCategory.PARENT, PackCategory.CONTEXT):
+    if item.category in (
+        PackCategory.WORKSPACE,
+        PackCategory.LIFE_AREA,
+        PackCategory.PARENT,
+        PackCategory.CONTEXT,
+    ):
         return True
     if item.category == PackCategory.STANDARD:
         return item.concept_id is not None and str(item.concept_id) in standards

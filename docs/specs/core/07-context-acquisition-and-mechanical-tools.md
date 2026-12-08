@@ -88,6 +88,8 @@ configured PM project
 
 No LLM required.
 
+**Amended 2026-12-07.** A working directory in no repository may resolve through a mapped plain folder (`core/04` §12 and §13), and what it resolves to may be a life area. The output then names the life area in place of the workspace, says that it is one, and carries no repository identity.
+
 ---
 
 ## Stage B — Structural Metadata
@@ -455,6 +457,8 @@ It applies priority ordering and truncation/reference substitution.
 Every other standard that applies, and every accepted decision, is binding: it is always listed, and never dropped by a category cap or the item ceiling. Its body is placed after required reading and before anything optional. A standard listed without its body carries its `description` in the index, so the reader knows what it governs and when to read it. Every startup pack reports the required-reading total against a ceiling of 200,000 characters, and `doctor` reports a workspace over it. Neither of them cuts anything.
 
 Every walkthrough in progress in the workspace (`core/02` §21.27) is named in a startup pack, with the reason *current phase walkthrough* and its phase. It is carried as a reference and read on demand, never as a body and never as required reading, because one can run to tens of thousands of characters (ADR-0051).
+
+**A startup may resolve to a life area** (amended 2026-12-07; `core/04` §13). Its required reading is the area's page, the area's newest activity log that is not a roll-up, and the required standards, on the terms a workspace's are. Each workspace under the area that is not archived is named, live ones first, with its `description` and its lifecycle. It is carried as a reference, never as a body and never as required reading: a workspace's context, decisions and open work are delivered by starting a session in it. The documents the area itself owns (`core/02` §16.3) fill the lanes a workspace's do: open goals, decisions, open plans, open tasks and recent activity logs. Reference material kept in the area is found by retrieval and is not carried.
 
 A reference substitution states which of these caused it (ADR-0042): the body alone is larger than the pack's character budget (`larger_than_budget`), the higher-priority bodies used the room first (`budget_spent`), or the pack's limit on full documents was reached (`document_limit`).
 
