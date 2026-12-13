@@ -58,6 +58,7 @@ from never4ga.domain.relations import CLOSES, NON_CORROBORATING, SUPERSEDED_BY
 from never4ga.domain.releases import UPDATE_AVAILABLE, NewerRelease
 from never4ga.domain.scope import WorkspaceMapping
 from never4ga.domain.vendoring import Drift
+from never4ga.domain.views import without_views
 from never4ga.errors import IdentityError, VaultPathError
 from never4ga.indexing import (
     document_names,
@@ -555,10 +556,10 @@ class Doctor:
                 reading.append(handoffs[workspace_id])
             lineage = {workspace_id, *(parent.concept_id for parent in parents)}
             reading.extend(_required_standards_for(lineage, standards))
-            total = sum(len(document.body) for document in reading)
+            total = sum(_reading_size(document) for document in reading)
             if total <= REQUIRED_READING_CEILING:
                 continue
-            largest = sorted(reading, key=lambda document: len(document.body), reverse=True)[:3]
+            largest = sorted(reading, key=_reading_size, reverse=True)[:3]
             findings.append(
                 Finding(
                     code="required_reading_too_large",
@@ -566,7 +567,7 @@ class Doctor:
                         f"{_title_of(page)!r} requires {total:,} characters of reading at "
                         f"startup, over the {REQUIRED_READING_CEILING:,} ceiling; largest: "
                         + ", ".join(
-                            f"{_title_of(document)} ({len(document.body):,})"
+                            f"{_title_of(document)} ({_reading_size(document):,})"
                             for document in largest
                         )
                     ),
@@ -2261,6 +2262,15 @@ def _occurred(document: StoredDocument) -> str:
         if value:
             return str(value)
     return ""
+
+
+def _reading_size(document: StoredDocument) -> int:
+    """What reading ``document`` at startup costs: its body, less generated views.
+
+    The size `StructuralContext` reports for the same document (core/07
+    section 10), so the pack's total and this check stay one figure.
+    """
+    return len(without_views(document.body, document.body_offset)[0])
 
 
 def _title_of(document: StoredDocument) -> str:

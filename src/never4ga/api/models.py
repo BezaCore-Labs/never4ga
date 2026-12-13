@@ -675,6 +675,9 @@ class ContextItemModel(_Model):
     #: What a standard says it governs, so a listed one can be judged without
     #: opening it (core/07 section 10).
     description: str | None = None
+    #: The file lines holding a workspace page's generated views, first and
+    #: last, which a reader of the file skips (core/07 section 10).
+    skip_lines: list[int] | None = None
     #: Always null here: the service does not know where its caller sees the
     #: vault. The CLI and MCP clients fill it from their own root.
     disk_path: str | None = None
@@ -699,6 +702,11 @@ class ContextItemModel(_Model):
             required=item.required,
             size=item.size,
             description=item.description,
+            skip_lines=(
+                None
+                if item.skipped_lines is None
+                else [item.skipped_lines.first, item.skipped_lines.last]
+            ),
             is_stale=item.is_stale,
             stale_since=(None if item.stale_since is None else format_timestamp(item.stale_since)),
             body=item.body,

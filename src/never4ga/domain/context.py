@@ -21,6 +21,7 @@ from never4ga.domain.identity import ConceptId, SessionId
 from never4ga.domain.provenance import AcquisitionReason
 from never4ga.domain.scope import ResolvedScope, ScopeRequest
 from never4ga.domain.signals import ContextSignal
+from never4ga.domain.views import SkippedLines
 from never4ga.errors import ContextBudgetError
 
 __all__ = [
@@ -216,6 +217,10 @@ class ContextItem:
     #: What the document says it governs. A standard listed without its body
     #: carries it, so the reader can tell when to read it (core/07 section 10).
     description: str | None = None
+    #: The file lines holding a workspace page's generated views, which the
+    #: body and size leave out and a reader of the file skips (core/07
+    #: section 10). ``None`` when the document has none.
+    skipped_lines: SkippedLines | None = None
 
     @property
     def is_stale(self) -> bool:

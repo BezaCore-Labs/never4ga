@@ -47,6 +47,7 @@ from dataclasses import dataclass
 from typing import Final
 
 from never4ga.domain.document import StoredDocument, VaultPath
+from never4ga.domain.views import BEGIN, END
 from never4ga.layout import WORKSPACE_MANIFEST, workspace_directory_of
 from never4ga.ports.vault_files import VaultFileStore
 
@@ -64,10 +65,10 @@ __all__ = [
     "spliced",
 ]
 
-#: The delimiters. HTML comments, as navigation's are: Markdown renders nothing
-#: for them and Obsidian hides them, so the block reads as ordinary content.
-BEGIN: Final = "<!-- never4ga:views -->"
-END: Final = "<!-- /never4ga:views -->"
+#: The delimiters, `BEGIN` and `END`, are defined with the reader that leaves
+#: the block out of a Context Pack. HTML comments, as navigation's are: Markdown
+#: renders nothing for them and Obsidian hides them, so the block reads as
+#: ordinary content.
 
 #: A view's first column names the document, and a file name is not its name.
 #:

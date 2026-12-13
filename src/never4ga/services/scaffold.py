@@ -1325,6 +1325,8 @@ The output is the whole pack: an index of the items first, then every body it ca
 
 **Required reading is not optional** (`core/07` §10). The workspace page, its parents' pages, every document in the workspace's `Context/`, the newest activity log and the standards that bind every session are marked `[required]`, and they are what this workspace needs a session to know. Those that fit are printed below the index. Each one that did not is marked `[required, read in full: <path>, <size> characters]`. **Read every one of those in full, with your own file-reading tool, before substantive work** -- page through it if it is long, and never stop at the first screen. Never4gA never cuts them to fit, so nothing else will give you what they say.
 
+A workspace page carries a block of generated Obsidian views that says nothing to you. A page printed below the index already leaves it out. A page read from its file is marked `skip lines <first> to <last>, generated Obsidian views`: read the rest of the file in full and skip those lines.
+
 If your shell saves long output to a file and shows you a preview, read that file too: the preview is not the pack.
 
 The `required reading:` line states the total against its ceiling. If it carries a `[W]`, say so -- the workspace needs something moved out, and what moves is the vault owner's call.
@@ -1426,7 +1428,7 @@ never4ga life-area map <area-id> --folder "$PWD"
 
 `--repo` is for a repository. `--folder` is for a directory that is no repository: one holding several, or documents kept outside Git. A repository inside a mapped folder is still mapped by itself, and is never given the folder's workspace for sitting there.
 """,
-        version="0.16.0",
+        version="0.17.0",
     ),
     "never4ga-context": _skill(
         "never4ga-context",
