@@ -26,6 +26,7 @@ from never4ga.domain.document import StoredDocument
 from never4ga.domain.identity import ConceptId
 from never4ga.domain.provenance import AcquisitionReason, ReasonCode
 from never4ga.domain.scope import ResolvedScope, ScopeKind
+from never4ga.domain.views import without_views
 from never4ga.layout import VaultRoot
 from never4ga.ports.document_store import DocumentStore
 from never4ga.ports.metadata_index import MetadataIndex, MetadataQuery, MetadataRecord
@@ -690,16 +691,24 @@ class StructuralContext:
         reason: AcquisitionReason,
     ) -> ContextItem:
         document = self._document_for(record)
+        if document is None:
+            body, skipped = None, None
+        else:
+            # A workspace page's generated views are not reading: the body
+            # and its size leave them out, and the item names the file lines
+            # they span for a reader of the file (core/07 section 10).
+            body, skipped = without_views(document.body, document.body_offset)
         return ContextItem(
             concept_id=record.concept_id,
             path=record.path,
             title=record.title,
             priority=priority,
             reason=reason,
-            body=document.body if document is not None else None,
+            body=body,
             category=category,
             stale_since=stale_since(document, self._now()),
-            size=len(document.body) if document is not None else None,
+            size=len(body) if body is not None else None,
+            skipped_lines=skipped,
         )
 
     def _document_for(self, record: MetadataRecord) -> StoredDocument | None:

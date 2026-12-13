@@ -1652,7 +1652,9 @@ def _reading_mark(item: dict[str, Any]) -> str:
         where = item.get("disk_path") or item["path"]
         size = item.get("size")
         costs = f", {size:,} characters" if size is not None else ""
-        return f"  [required, read in full: {where}{costs}]"
+        skip = item.get("skip_lines")
+        skipping = f"; skip lines {skip[0]} to {skip[1]}, generated Obsidian views" if skip else ""
+        return f"  [required, read in full: {where}{costs}{skipping}]"
     if item["is_reference"] and item["id"]:
         return _reference_mark(item)
     return ""

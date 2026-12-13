@@ -411,3 +411,61 @@ class TestTheSkillsDescribeTheLiveCheck:
         from never4ga.services.scaffold import SKILLS
 
         assert "required_reading_too_large" in SKILLS["never4ga-wrap"]
+
+
+PAGE = "Client Workspace"
+VIEWS_BEGIN = "<!-- never4ga:views -->"
+VIEWS_END = "<!-- /never4ga:views -->"
+
+
+class TestGeneratedViewsAreNotReading:
+    """A workspace page's generated Obsidian views are left out (core/07 section 10)."""
+
+    def test_a_carried_page_leaves_them_out(
+        self, run: Run, vault: Path, repository: Path, workspace: str
+    ) -> None:
+        page = by_title(startup(run, repository))[PAGE]
+        assert VIEWS_BEGIN in (vault / page["path"]).read_text(encoding="utf-8")
+        assert page["body"] is not None
+        assert VIEWS_BEGIN not in page["body"]
+        assert "```base" not in page["body"]
+
+    def test_its_size_is_what_is_carried(self, run: Run, repository: Path, workspace: str) -> None:
+        page = by_title(startup(run, repository))[PAGE]
+        assert page["size"] == len(page["body"])
+
+    def test_a_page_read_from_its_file_names_the_lines_to_skip(
+        self, run: Run, vault: Path, repository: Path, workspace: str
+    ) -> None:
+        page = by_title(startup(run, repository, "--max-characters", "1"))[PAGE]
+        assert page["body"] is None
+        first, last = page["skip_lines"]
+        lines = (vault / page["path"]).read_text(encoding="utf-8").splitlines()
+        assert lines[first - 1] == VIEWS_BEGIN
+        assert lines[last - 1] == VIEWS_END
+
+    def test_the_human_summary_says_which_lines_to_skip(
+        self, run: Run, repository: Path, workspace: str
+    ) -> None:
+        first, last = by_title(startup(run, repository, "--max-characters", "1"))[PAGE][
+            "skip_lines"
+        ]
+        _, out = run(
+            "context", "startup", "--path", str(repository), "--max-characters", "1", as_json=False
+        )
+        (line,) = [line for line in out.splitlines() if PAGE in line and "read in full" in line]
+        assert f"skip lines {first} to {last}" in line
+
+    def test_a_document_without_them_names_nothing_to_skip(
+        self, run: Run, repository: Path, workspace: str
+    ) -> None:
+        assert by_title(startup(run, repository))[LARGE]["skip_lines"] is None
+
+    def test_the_toolbox_names_them_too(
+        self, vault: Path, repository: Path, workspace: str
+    ) -> None:
+        pack = Toolbox(vault, local=True).context_startup({"cwd": str(repository)})
+        (page,) = [item for item in pack["items"] if item["title"] == PAGE]
+        first, last = page["skip_lines"]
+        lines = (vault / page["path"]).read_text(encoding="utf-8").splitlines()
+        assert (lines[first - 1], lines[last - 1]) == (VIEWS_BEGIN, VIEWS_END)

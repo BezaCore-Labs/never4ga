@@ -154,6 +154,13 @@ def scope_pack(depth: str, pack: ContextPack, resolution: ScopeResolution) -> di
                 "required": item.required,
                 "size": item.size,
                 "description": item.description,
+                # A workspace page's generated views: the file lines, first and
+                # last, a reader of the file skips (core/07 section 10).
+                "skip_lines": (
+                    None
+                    if item.skipped_lines is None
+                    else [item.skipped_lines.first, item.skipped_lines.last]
+                ),
                 # Filled by a client that knows where the vault is on disk
                 # (`with_disk_paths`); the service answering it may not.
                 "disk_path": None,
