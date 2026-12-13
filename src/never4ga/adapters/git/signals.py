@@ -25,7 +25,7 @@ from typing import Final
 from never4ga.domain.context import ContextRequest
 from never4ga.domain.provenance import AcquisitionReason, ReasonCode
 from never4ga.domain.scope import ResolvedScope
-from never4ga.domain.signals import MAX_SIGNAL_TEXT_LENGTH, ContextSignal
+from never4ga.domain.signals import ContextSignal, clip_end, clip_start
 
 __all__ = ["GitSignalProvider"]
 
@@ -87,7 +87,9 @@ class GitSignalProvider:
             self._signal("git.dirty", bool(changed)),
             self._signal("git.changed_paths", changed[:MAX_CHANGED_PATHS]),
             self._signal("git.changed_count", len(changed)),
-            self._signal("git.recent_commits", [_clip(line) for line in log.splitlines() if line]),
+            self._signal(
+                "git.recent_commits", [clip_start(line) for line in log.splitlines() if line]
+            ),
         ]
         return tuple(signal for signal in signals if signal is not None)
 
@@ -147,12 +149,5 @@ def _changed_paths(status: str) -> list[str]:
         # A rename reads `old -> new`; the new name is the one that exists.
         if " -> " in path:
             path = path.split(" -> ", 1)[1]
-        paths.append(_clip(path.strip('"')))
+        paths.append(clip_end(path.strip('"')))
     return paths
-
-
-def _clip(text: str) -> str:
-    """Signals are short by contract; a long subject is truncated, not dropped."""
-    if len(text) <= MAX_SIGNAL_TEXT_LENGTH:
-        return text
-    return text[: MAX_SIGNAL_TEXT_LENGTH - 1] + "…"

@@ -22,7 +22,7 @@ from never4ga.domain.document import VaultPath
 from never4ga.domain.provenance import AcquisitionReason, AcquisitionStage
 from never4ga.domain.releases import UPDATE_AVAILABLE
 from never4ga.domain.scope import ResolvedScope
-from never4ga.domain.signals import MAX_SIGNAL_TEXT_LENGTH, ContextSignal, SignalValue
+from never4ga.domain.signals import ContextSignal, SignalValue, clip_end, clip_start
 from never4ga.layout import CHILD_WORKSPACE_DIRECTORY
 from never4ga.ports.maintenance_findings import MaintenanceFinding, MaintenanceFindings
 from never4ga.schema import Severity
@@ -35,8 +35,6 @@ FINDINGS_LISTED_LIMIT: Final = 10
 
 #: The order findings are listed in: errors before warnings.
 _ORDER: Final = (Severity.ERROR, Severity.WARNING)
-
-_ELLIPSIS: Final = "…"
 
 #: Not one of core/07 section 12's codes, so it declares its stage: the ledger
 #: is the vault's own derived metadata, read without a model.
@@ -110,21 +108,7 @@ def _item(finding: MaintenanceFinding, directory: tuple[str, ...]) -> dict[str, 
     return {
         "rule": finding.rule,
         "severity": str(finding.severity),
-        "path": _keep_end(path),
-        "message": _keep_start(finding.message.replace("\n", " ")),
+        "path": clip_end(path),
+        "message": clip_start(finding.message.replace("\n", " ")),
         "detected": finding.detected_at.date().isoformat(),
     }
-
-
-def _keep_start(text: str) -> str:
-    """A message cut to fit a signal. Its start says what is wrong."""
-    if len(text) <= MAX_SIGNAL_TEXT_LENGTH:
-        return text
-    return text[: MAX_SIGNAL_TEXT_LENGTH - len(_ELLIPSIS)] + _ELLIPSIS
-
-
-def _keep_end(text: str) -> str:
-    """A path cut to fit a signal. Its end names the file."""
-    if len(text) <= MAX_SIGNAL_TEXT_LENGTH:
-        return text
-    return _ELLIPSIS + text[-(MAX_SIGNAL_TEXT_LENGTH - len(_ELLIPSIS)) :]

@@ -93,6 +93,18 @@ class TestDirtyRepository:
         (repository / "new.md").write_text("new\n")
         assert signals(repository)["git.changed_paths"] == ["new.md"]
 
+    def test_a_long_changed_path_keeps_its_file_name(self, repository: Path) -> None:
+        # The end of a path names the file, so that is the end a cut keeps.
+        deep = repository.joinpath(*(f"directory-{n}" for n in range(12)))
+        deep.mkdir(parents=True)
+        (deep / "the-changed-file.md").write_text("x\n")
+        git(repository, "add", ".")
+        paths = signals(repository)["git.changed_paths"]
+        assert isinstance(paths, list) and len(paths) == 1
+        assert len(paths[0]) <= 120
+        assert paths[0].startswith("…")
+        assert paths[0].endswith("the-changed-file.md")
+
     def test_the_changed_count_is_reported(self, repository: Path) -> None:
         for name in ("a.md", "b.md", "c.md"):
             (repository / name).write_text("x\n")

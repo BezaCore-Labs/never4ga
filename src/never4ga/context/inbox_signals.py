@@ -26,7 +26,7 @@ from never4ga.domain.context import ContextDepth, ContextRequest
 from never4ga.domain.document import VaultPath
 from never4ga.domain.provenance import AcquisitionReason, ReasonCode
 from never4ga.domain.scope import ResolvedScope
-from never4ga.domain.signals import ContextSignal
+from never4ga.domain.signals import ContextSignal, clip_end, clip_start
 from never4ga.layout import (
     INBOX_RESERVED_NAMES,
     INBOX_SCRATCHPAD_NAME,
@@ -101,7 +101,7 @@ class InboxSignalProvider:
                     ContextSignal(
                         provider_id=self.provider_id,
                         kind="inbox.items",
-                        value=list(pending[: self._limit]),
+                        value=[clip_end(path) for path in pending[: self._limit]],
                         reason=reason,
                     ),
                 )
@@ -118,7 +118,7 @@ class InboxSignalProvider:
                     ContextSignal(
                         provider_id=self.provider_id,
                         kind="inbox.scratch_items",
-                        value=list(scratch[: self._scratch_limit]),
+                        value=[clip_start(line) for line in scratch[: self._scratch_limit]],
                         reason=reason,
                     ),
                 )

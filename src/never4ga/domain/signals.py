@@ -17,15 +17,43 @@ from dataclasses import dataclass
 
 from never4ga.domain.provenance import AcquisitionReason
 
-__all__ = ["MAX_SIGNAL_TEXT_LENGTH", "ContextSignal", "SignalValue"]
+__all__ = [
+    "MAX_SIGNAL_TEXT_LENGTH",
+    "ContextSignal",
+    "SignalValue",
+    "clip_end",
+    "clip_start",
+]
 
 #: Longer than any identifier, branch, status or title fragment; far shorter
 #: than a generated paragraph.
 MAX_SIGNAL_TEXT_LENGTH = 120
 
+#: Marks where text was cut to fit a signal.
+_ELLIPSIS = "…"
+
 type SignalValue = (
     str | int | float | bool | Sequence["SignalValue"] | Mapping[str, "SignalValue"] | None
 )
+
+
+def clip_start(text: str) -> str:
+    """Text cut to fit a signal, keeping its beginning.
+
+    For a title, message or line, whose start says what it is about. The
+    limit keeps prose out of signals; it is not a reason to lose a fact whose
+    text a provider does not control.
+    """
+    if len(text) <= MAX_SIGNAL_TEXT_LENGTH:
+        return text
+    return text[: MAX_SIGNAL_TEXT_LENGTH - len(_ELLIPSIS)] + _ELLIPSIS
+
+
+def clip_end(text: str) -> str:
+    """Text cut to fit a signal, keeping its end. For a path, whose end names the file."""
+    if len(text) <= MAX_SIGNAL_TEXT_LENGTH:
+        return text
+    return _ELLIPSIS + text[-(MAX_SIGNAL_TEXT_LENGTH - len(_ELLIPSIS)) :]
 
 
 def _validate_structured(value: object, *, depth: int = 0) -> None:
