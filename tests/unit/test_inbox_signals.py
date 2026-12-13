@@ -24,6 +24,7 @@ from never4ga.domain.document import VaultPath
 from never4ga.domain.identity import ConceptId
 from never4ga.domain.provenance import AcquisitionReason, AcquisitionStage, ReasonCode
 from never4ga.domain.scope import ResolvedScope, ScopeRequest
+from never4ga.domain.signals import MAX_SIGNAL_TEXT_LENGTH
 
 
 def request(depth: ContextDepth = ContextDepth.STARTUP) -> ContextRequest:
@@ -89,6 +90,25 @@ class TestTheSignal:
         assert isinstance(items, list)
         assert len(items) == INBOX_LISTED_LIMIT
 
+    def test_a_long_item_path_is_shortened_and_keeps_its_file_name(
+        self, files: InMemoryVaultFileStore
+    ) -> None:
+        # A capture's file name comes from what was captured, so it can be as
+        # long as the filesystem allows. It must not stop the pile reaching
+        # the pack, and the end of the path is what names the item.
+        long_name = "2026-08-30_" + "a-very-long-thought-" * 8 + "end.md"
+        capture(files, long_name)
+        capture(files, "2026-08-31_a-short-thought.md")
+        signals = InboxSignalProvider(files).collect(request(), scope())
+        by_kind = {signal.kind: signal.value for signal in signals}
+        assert by_kind["inbox.pending"] == 2
+        items = by_kind["inbox.items"]
+        assert isinstance(items, list)
+        assert len(items[0]) == MAX_SIGNAL_TEXT_LENGTH
+        assert items[0].startswith("…")
+        assert items[0].endswith("end.md")
+        assert items[1] == "00_Inbox/2026-08-31_a-short-thought.md"
+
     def test_the_reason_names_the_structure_stage(self, files: InMemoryVaultFileStore) -> None:
         capture(files, "2026-08-30_a-thought.md")
         signals = InboxSignalProvider(files).collect(request(), scope())
@@ -148,3 +168,24 @@ class TestTheScratchpadReachesTheSession:
         listed = signals["inbox.scratch_items"]
         assert isinstance(listed, list)
         assert len(listed) == 5
+
+    def test_a_line_over_the_signal_limit_is_shortened_not_lost(
+        self, files: InMemoryVaultFileStore
+    ) -> None:
+        # A scratchpad line is written by hand and has no length limit. One
+        # long line must not hide the rest of the scratchpad, or the Inbox
+        # beside it. Its start is kept, because a line leads with the project
+        # it belongs to.
+        long_line = "garden: " + "move the tomato seedlings to the bigger pots " * 4
+        assert len(long_line) > MAX_SIGNAL_TEXT_LENGTH
+        self._scratchpad(files, long_line, "water the plants")
+        capture(files, "2026-08-30_a-thought.md")
+        signals = {s.kind: s.value for s in InboxSignalProvider(files).collect(request(), scope())}
+        assert signals["inbox.pending"] == 1
+        assert signals["inbox.scratch"] == 2
+        listed = signals["inbox.scratch_items"]
+        assert isinstance(listed, list)
+        assert len(listed[0]) == MAX_SIGNAL_TEXT_LENGTH
+        assert listed[0].startswith("garden: move the tomato seedlings")
+        assert listed[0].endswith("…")
+        assert listed[1] == "water the plants"

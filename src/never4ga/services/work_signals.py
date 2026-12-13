@@ -38,7 +38,7 @@ from never4ga.domain.document import VaultPath
 from never4ga.domain.identity import ExternalId
 from never4ga.domain.provenance import AcquisitionReason, ReasonCode
 from never4ga.domain.scope import ResolvedScope
-from never4ga.domain.signals import MAX_SIGNAL_TEXT_LENGTH, ContextSignal
+from never4ga.domain.signals import ContextSignal, clip_start
 from never4ga.domain.work_policy import (
     DEFAULT_POLICY,
     EXTERNAL_MODE,
@@ -330,7 +330,7 @@ def _summarise(item: WorkItem, *, relations: str = "count") -> dict[str, Any]:
     has asked about yet. The item a request centred itself on is the exception:
     which three is exactly the question `--ticket` was asked.
     """
-    summary: dict[str, Any] = {"id": item.ref.value, "title": _clip(item.title)}
+    summary: dict[str, Any] = {"id": item.ref.value, "title": clip_start(item.title)}
     optional = (
         ("status", item.status),
         ("assignee", item.assignee),
@@ -347,13 +347,6 @@ def _summarise(item: WorkItem, *, relations: str = "count") -> dict[str, Any]:
             else len(item.relations)
         )
     return summary
-
-
-def _clip(text: str) -> str:
-    """Signals are short by contract; a long subject is truncated, not dropped."""
-    if len(text) <= MAX_SIGNAL_TEXT_LENGTH:
-        return text
-    return text[: MAX_SIGNAL_TEXT_LENGTH - 1] + "…"
 
 
 def _declared_policy(declaration: Mapping[str, Any]) -> str:

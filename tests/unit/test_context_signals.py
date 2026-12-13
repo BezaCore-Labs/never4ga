@@ -8,7 +8,12 @@ from __future__ import annotations
 import pytest
 
 from never4ga.domain.provenance import AcquisitionReason, AcquisitionStage, ReasonCode
-from never4ga.domain.signals import MAX_SIGNAL_TEXT_LENGTH, ContextSignal
+from never4ga.domain.signals import (
+    MAX_SIGNAL_TEXT_LENGTH,
+    ContextSignal,
+    clip_end,
+    clip_start,
+)
 
 
 def make_signal(value: object, **overrides: object) -> ContextSignal:
@@ -91,3 +96,37 @@ class TestSignalProvenance:
         for field in ("provider_id", "kind"):
             with pytest.raises(ValueError, match=field):
                 make_signal("x", **{field: "  "})
+
+
+class TestClippingTextToFit:
+    """Text from outside a provider's control is cut to fit, never refused.
+
+    The length limit keeps prose out of signals. A long title, message, line
+    or path is still a fact, so a provider shortens it and marks the cut
+    rather than losing the signal.
+    """
+
+    def test_short_text_is_left_alone(self) -> None:
+        assert clip_start("a short line") == "a short line"
+        assert clip_end("00_Inbox/a-short-path.md") == "00_Inbox/a-short-path.md"
+
+    def test_text_exactly_at_the_limit_is_left_alone(self) -> None:
+        text = "x" * MAX_SIGNAL_TEXT_LENGTH
+        assert clip_start(text) == text
+        assert clip_end(text) == text
+
+    def test_clip_start_keeps_the_beginning(self) -> None:
+        text = "project: " + "word " * 40
+        clipped = clip_start(text)
+        assert len(clipped) == MAX_SIGNAL_TEXT_LENGTH
+        assert clipped.startswith("project: ")
+        assert clipped.endswith("…")
+        make_signal(clipped)
+
+    def test_clip_end_keeps_the_end(self) -> None:
+        text = "00_Inbox/" + "long-" * 40 + "name.md"
+        clipped = clip_end(text)
+        assert len(clipped) == MAX_SIGNAL_TEXT_LENGTH
+        assert clipped.startswith("…")
+        assert clipped.endswith("name.md")
+        make_signal(clipped)
