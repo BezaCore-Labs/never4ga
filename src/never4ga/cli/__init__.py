@@ -26,6 +26,7 @@ import argparse
 import shutil
 import sqlite3
 import sys
+from collections import Counter
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
@@ -1610,7 +1611,13 @@ def _context_summary(payload: dict[str, Any]) -> str:
         plural = "" if discarded == 1 else "s"
         lines.append(f"  discarded {discarded} empty session{plural} earlier startups left unused")
     lines.extend(_required_reading_lines(payload))
-    for item in payload["items"]:
+    lines.extend(_not_printed_lines(payload["items"]))
+    unlisted = _unlisted_decisions(payload["signals"])
+    last_decision = max(
+        (n for n, item in enumerate(payload["items"]) if item["category"] == "decision"),
+        default=None,
+    )
+    for position, item in enumerate(payload["items"]):
         lines.append(
             f"  {item['category']:<10} {item['title']}  [{item['reason']['code']}]"
             + (f"  [stale since {item['stale_since'][:10]}]" if item.get("stale_since") else "")
@@ -1621,7 +1628,14 @@ def _context_summary(payload: dict[str, Any]) -> str:
         # `.get` because an older service answers without the field.
         if item["is_reference"] and item.get("description"):
             lines.append(f"             {item['description']}")
+        if unlisted and position == last_decision:
+            lines.append(_unlisted_decisions_line(unlisted))
+    if unlisted and last_decision is None:
+        lines.append(_unlisted_decisions_line(unlisted))
+    lines.extend(_tracker_lines(payload["signals"]))
     for signal in payload["signals"]:
+        if signal["kind"] in _FOLDED_SIGNALS or signal["kind"].startswith("work."):
+            continue
         lines.extend(_signal_lines(signal))
     # A focused pack holds only what retrieval found, so an empty one means
     # nothing matched. Said here because a bare "items: 0" reads as "the vault
@@ -1703,12 +1717,100 @@ def _required_reading_lines(payload: dict[str, Any]) -> list[str]:
 
 
 def _reference_mark(item: dict[str, Any]) -> str:
-    """`[reference <id>]`, and why the body was not carried when the budget says.
+    """`[reference <id>]`, and on the line itself only the reason a person acts on.
 
-    ``.get`` because an older service answers without the field.
+    A body larger than the whole budget is a document to fix, so it is marked
+    where it is listed. Why the others were not carried is said once, above the
+    index, by :func:`_not_printed_lines` (core/07 section 10). ``.get`` because
+    an older service answers without the field.
     """
-    why = _REFERENCE_PHRASES.get(item.get("reference_reason") or "")
+    reason = item.get("reference_reason") or ""
+    why = _REFERENCE_PHRASES[reason] if reason == _LARGER_THAN_BUDGET else ""
     return f"  [reference {item['id']}" + (f", {why}" if why else "") + "]"
+
+
+_LARGER_THAN_BUDGET: Final = ReferenceReason.LARGER_THAN_BUDGET.value
+
+#: Signals the index prints in a shape of their own rather than as `signal` lines.
+_FOLDED_SIGNALS: Final = frozenset({"decisions.unlisted"})
+
+
+def _not_printed_lines(items: list[dict[str, Any]]) -> list[str]:
+    """How many bodies were not printed, and why, said once for the whole index."""
+    counts: Counter[str] = Counter(
+        item["reference_reason"]
+        for item in items
+        if item.get("reference_reason") and item["reference_reason"] != _LARGER_THAN_BUDGET
+    )
+    if not counts:
+        return []
+    reasons = "; ".join(
+        f"{count} because {_REFERENCE_PHRASES.get(reason, reason)}"
+        for reason, count in sorted(counts.items())
+    )
+    return [f"  not printed: {reasons}; fetch one by its id"]
+
+
+def _unlisted_decisions(signals: list[dict[str, Any]]) -> int:
+    return next(
+        (int(signal["value"]) for signal in signals if signal["kind"] == "decisions.unlisted"),
+        0,
+    )
+
+
+def _unlisted_decisions_line(count: int) -> str:
+    plural = "" if count == 1 else "s"
+    return (
+        f"  decision   {count} more accepted decision{plural}, older, not listed: "
+        "never4ga search --type decision <words>"
+    )
+
+
+def _tracker_lines(signals: list[dict[str, Any]]) -> list[str]:
+    """The `work.*` signals as one line for the tracker and one per ticket.
+
+    The JSON carries every field; here a ticket is its id, status, last change
+    and title, and `never4ga work get <id>` gives the rest.
+    """
+    work = {
+        signal["kind"]: signal["value"] for signal in signals if signal["kind"].startswith("work.")
+    }
+    if not work:
+        return []
+    summary = [str(work.get("work.project", "?")), f"on {work.get('work.connection', '?')}"]
+    policy = work.get("work.sync_policy")
+    if policy:
+        summary.append(f"{policy}" + ("" if work.get("work.writable") else ", read only"))
+    as_of = str(work.get("work.as_of") or "")
+    when = f"{as_of[:10]} {as_of[11:16]} UTC" if as_of else "an unknown time"
+    summary.append(f"{'live' if work.get('work.live') else 'cached'} as of {when}")
+    line = "  tracker    " + ", ".join(summary)
+    counted = work.get("work.counted")
+    if counted is not None:
+        floor = "at least " if work.get("work.truncated") else ""
+        by_status = ", ".join(
+            f"{status} {count}" for status, count in (work.get("work.by_status") or {}).items()
+        )
+        line += f"; {floor}{counted} items" + (f": {by_status}" if by_status else "")
+    lines = [line]
+    lines.extend(_ticket_line(ticket) for ticket in work.get("work.items") or ())
+    current = work.get("work.current")
+    if current:
+        lines.append(_ticket_line(current, label="current"))
+    return lines
+
+
+def _ticket_line(ticket: dict[str, Any], *, label: str = "ticket") -> str:
+    facts = [str(ticket.get("status") or "no status")]
+    if ticket.get("assignee"):
+        facts.append(str(ticket["assignee"]))
+    if ticket.get("updated_at"):
+        facts.append(str(ticket["updated_at"])[:10])
+    line = f"  {label:<10} {ticket['id']}  {ticket['title']}  ({', '.join(facts)})"
+    relations = ticket.get("relations")
+    if isinstance(relations, list) and relations:
+        line += f"  relations: {', '.join(str(one) for one in relations)}"
+    return line
 
 
 _REFERENCE_PHRASES: Final[Mapping[str, str]] = {

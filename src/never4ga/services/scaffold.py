@@ -1316,8 +1316,9 @@ Every item says why it is there. Read them in the order given -- the pack is ord
 - **workspace** and **parent** -- what this repository *is*, and what it belongs to
 - **context** -- current state and constraints
 - **standard** -- the rules that bind this work
-- **decision** -- what was already settled, so it is not relitigated
+- **decision** -- what was already settled, so it is not relitigated. The ten newest accepted rulings are listed; a line after them counts the older ones. Before reopening a question, look for an older ruling with `never4ga search --type decision <words>`
 - **activity** -- what the last session did and left open
+- **tracker** and **ticket** -- the project the work is tracked in, then its recent items, each with its id, title and status; `never4ga work get <id>` gives the whole item
 
 **A folder mapped to a life area gives the area's pack.** It opens with **life_area**, the area's own page, in the place a workspace's page takes, then one **child** line for each workspace under the area, with its description and lifecycle. A child is named and never carried: to work in one, start a session in its repository or folder, which delivers its context. The area's own open goals, decisions, plans, tasks and newest log follow, as they would for a workspace.
 
@@ -1331,7 +1332,7 @@ If your shell saves long output to a file and shows you a preview, read that fil
 
 The `required reading:` line states the total against its ceiling. If it carries a `[W]`, say so -- the workspace needs something moved out, and what moves is the vault owner's call.
 
-Anything else marked `[reference <id>]` is a pointer, not a body. Fetch one with `never4ga concept get <id>` when it turns out to matter.
+Anything else marked `[reference <id>]` is a pointer, not a body. Fetch one with `never4ga concept get <id>` when it turns out to matter. The `not printed:` line above the index says why those bodies were left out. One marked `larger than the budget` on its own line is too large for any pack: say so, since the document needs splitting and that is the vault owner's call.
 
 **A standard listed by reference still binds the work it describes.** The line under it says what it governs. Before work that touches that -- a palette, the books, a release -- fetch it and follow it.
 
@@ -1428,7 +1429,7 @@ never4ga life-area map <area-id> --folder "$PWD"
 
 `--repo` is for a repository. `--folder` is for a directory that is no repository: one holding several, or documents kept outside Git. A repository inside a mapped folder is still mapped by itself, and is never given the folder's workspace for sitting there.
 """,
-        version="0.17.0",
+        version="0.18.0",
     ),
     "never4ga-context": _skill(
         "never4ga-context",

@@ -7,7 +7,7 @@ nothing. So a reference substitution names which of three things caused it.
 
 from __future__ import annotations
 
-from never4ga.context.budget import apply_budget
+from never4ga.context.budget import RESPONSE_FRAMING_ALLOWANCE, apply_budget
 from never4ga.domain.context import ContextBudget, ContextItem, ReferenceReason
 from never4ga.domain.document import VaultPath
 from never4ga.domain.identity import ConceptId
@@ -51,6 +51,17 @@ class TestReferenceReasons:
         assert first.reference_reason is None
         assert second.is_reference is True
         assert second.reference_reason is ReferenceReason.BUDGET_SPENT
+
+    def test_a_body_the_index_left_no_room_for_was_not_too_large(self) -> None:
+        # The index is part of the response, and a long one can leave no room
+        # for bodies at all. A body that fits the character budget was crowded
+        # out, not too large: nothing about the document needs fixing.
+        budget = ContextBudget(
+            max_items=10, max_characters=10_000, response_limit=RESPONSE_FRAMING_ALLOWANCE + 1
+        )
+        (item,), _ = apply_budget([make_item("x" * 500)], budget)
+        assert item.is_reference is True
+        assert item.reference_reason is ReferenceReason.BUDGET_SPENT
 
     def test_the_full_document_limit(self) -> None:
         first, second = fit(
