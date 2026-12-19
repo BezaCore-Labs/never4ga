@@ -4282,7 +4282,7 @@ def _when(stamp: Any) -> str | None:
 
 
 #: What `work get` shows, in reading order, and the label each field gets.
-#: `details/openproject-adapter.md` section 8 normalises twenty-three fields;
+#: `details/openproject-adapter.md` section 8 normalises twenty-four fields;
 #: these are the ones a person reads a ticket for. The rest stay in `--json`,
 #: which is where a caller goes when it wants all of them.
 _WORK_ITEM_LINES: Final = (

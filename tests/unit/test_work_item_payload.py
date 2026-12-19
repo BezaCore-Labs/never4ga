@@ -1,6 +1,6 @@
 """What `work get` and `work search` report about a work item.
 
-`details/openproject-adapter.md` section 8 lists twenty-three normalized
+`details/openproject-adapter.md` section 8 lists twenty-four normalized
 fields. The adapter produces all of them, putting the ones with no home on
 :class:`WorkItem` into ``extra``, and the reporting layer must carry them all.
 
@@ -32,6 +32,7 @@ SECTION_8_FIELDS = (
     "description_excerpt",
     "type",
     "status",
+    "status_closed",
     "priority",
     "assignee",
     "responsible",
@@ -82,12 +83,16 @@ def full_item() -> WorkItem:
             "parent": ExternalId(provider="openproject", value="843"),
             "relation_kinds": {"843": "parent"},
             "provider_version": "13.4.1",
+            "status_closed": False,
             "extensions": {"customField7": "something"},
         },
     )
 
 
 class TestTheReportedItemMatchesTheSpecification:
+    def test_whether_the_status_is_closed_is_reported(self) -> None:
+        assert _item(full_item())["status_closed"] is False
+
     def test_every_normalized_field_is_reported(self) -> None:
         payload = _item(full_item())
         missing = [name for name in SECTION_8_FIELDS if name not in payload]

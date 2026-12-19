@@ -231,6 +231,8 @@ relationships
 
 Use provider API responses rather than asking an LLM to infer ticket state.
 
+**The work items a pack lists are open ones** (amended 2026-12-19): the most recently changed first, up to the depth's limit, leaving out any whose `status_closed` is true. An item the tracker cannot say is closed is listed. The count by status still covers every item read, closed ones included.
+
 ### Vault health
 
 **Amended 2026-11-28 by ADR-0053.** A startup pack carries the open maintenance findings that concern the workspace it resolved to, so the session working there sees them. A finding nobody is shown warns nobody.

@@ -82,6 +82,7 @@ def ticket(
     assignee: str | None = None,
     updated: int = 0,
     title: str = "A work package",
+    closed: bool | None = None,
 ) -> WorkItem:
     return WorkItem(
         ref=ExternalId(provider="fake-pm", value=value),
@@ -93,7 +94,12 @@ def ticket(
         updated_at=NOW - timedelta(hours=updated),
         url=f"https://openproject.example/work_packages/{value}",
         relations=(ExternalId(provider="fake-pm", value="999"),),
-        extra={"connection": CONNECTION, "project_ref": PROJECT, "type": "Epic"},
+        extra={
+            "connection": CONNECTION,
+            "project_ref": PROJECT,
+            "type": "Epic",
+            **({} if closed is None else {"status_closed": closed}),
+        },
     )
 
 
@@ -288,6 +294,43 @@ class TestSignals:
     ) -> None:
         found = by_kind(build(store, [ticket("1", title="x" * 400)]).collect(request(), scope))
         assert len(found["work.items"][0]["title"]) <= MAX_SIGNAL_TEXT_LENGTH
+
+
+class TestOnlyOpenItemsAreListed:
+    """core/07 Stage F: the listed items are open ones; the counts cover every one."""
+
+    def test_a_closed_item_is_not_listed(
+        self, store: InMemoryDocumentStore, scope: ResolvedScope
+    ) -> None:
+        items = [ticket("open", updated=5), ticket("done", status="Closed", updated=1, closed=True)]
+        found = by_kind(build(store, items).collect(request(), scope))
+        assert [item["id"] for item in found["work.items"]] == ["open"]
+
+    def test_closed_items_are_still_counted(
+        self, store: InMemoryDocumentStore, scope: ResolvedScope
+    ) -> None:
+        items = [ticket("open", updated=5), ticket("done", status="Closed", updated=1, closed=True)]
+        found = by_kind(build(store, items).collect(request(), scope))
+        assert found["work.counted"] == 2
+        assert found["work.by_status"] == {"Closed": 1, "New": 1}
+
+    def test_newer_closed_items_do_not_push_an_open_one_off_the_list(
+        self, store: InMemoryDocumentStore, scope: ResolvedScope
+    ) -> None:
+        closed = [ticket(f"done-{n}", status="Closed", updated=n, closed=True) for n in range(9)]
+        items = [*closed, ticket("old-open", updated=100)]
+        found = by_kind(build(store, items).collect(request(), scope))
+        assert [item["id"] for item in found["work.items"]] == ["old-open"]
+
+    def test_an_item_not_known_to_be_closed_is_listed(
+        self, store: InMemoryDocumentStore, scope: ResolvedScope
+    ) -> None:
+        # A tracker that cannot say whether a status is closed must not hide
+        # open work; showing a closed item costs a line, hiding an open one
+        # costs the work.
+        unknown = ticket("unknown", status="Closed")
+        found = by_kind(build(store, [unknown]).collect(request(), scope))
+        assert [item["id"] for item in found["work.items"]] == ["unknown"]
 
 
 class TestBounds:
