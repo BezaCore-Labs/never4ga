@@ -549,3 +549,55 @@ class TestDrainingTheScratchpad:
             inbox.resolve_scratch(7, concept=a_concept(documents))
         assert "7" in str(raised.value)
         assert len(inbox.scratch_lines()) == 1
+
+
+class TestAnIndentedBulletIsStillAThought:
+    """A bullet typed after a space or a tab is a thought like any other.
+
+    Markdown renders it as a bullet, so the person who wrote it sees one, and a
+    line skipped without a word is a thought nobody is shown.
+    """
+
+    def test_a_bullet_after_leading_whitespace_is_listed(
+        self, inbox: InboxService, files: InMemoryVaultFileStore
+    ) -> None:
+        files.write_text(
+            VaultPath.parse("00_Inbox/scratchpad.md"),
+            "# Scratchpad\n\n- at the margin\n - one space in\n\t- a tab in\n",
+        )
+        assert [line.text for line in inbox.scratch_lines()] == [
+            "at the margin",
+            "one space in",
+            "a tab in",
+        ]
+
+    def test_an_indented_line_can_be_resolved_and_leaves(
+        self, inbox: InboxService, files: InMemoryVaultFileStore
+    ) -> None:
+        path = VaultPath.parse("00_Inbox/scratchpad.md")
+        files.write_text(path, "# Scratchpad\n\nQuick thoughts.\n\n - indented\n- flush\n")
+        inbox.resolve_scratch(1, discard=True, reason="not worth keeping")
+        assert [line.text for line in inbox.scratch_lines()] == ["flush"]
+        text = files.read_text(path) or ""
+        assert "indented" not in text
+        assert "Quick thoughts." in text
+
+    def test_resolving_one_line_does_not_strand_an_indented_one_as_prose(
+        self, inbox: InboxService, files: InMemoryVaultFileStore
+    ) -> None:
+        path = VaultPath.parse("00_Inbox/scratchpad.md")
+        files.write_text(path, "# Scratchpad\n\n- flush\n  - indented\n")
+        inbox.resolve_scratch(1, discard=True, reason="not worth keeping")
+        assert [line.text for line in inbox.scratch_lines()] == ["indented"]
+
+    def test_every_marker_markdown_draws_as_a_bullet_counts(
+        self, inbox: InboxService, files: InMemoryVaultFileStore
+    ) -> None:
+        path = VaultPath.parse("00_Inbox/scratchpad.md")
+        files.write_text(path, "# Scratchpad\n\n- dash\n* star\n+ plus\n-not a bullet\n")
+        assert [line.text for line in inbox.scratch_lines()] == ["dash", "star", "plus"]
+        inbox.resolve_scratch(1, discard=True, reason="not worth keeping")
+        text = files.read_text(path) or ""
+        assert "- star" in text
+        assert "- plus" in text
+        assert "-not a bullet" in text

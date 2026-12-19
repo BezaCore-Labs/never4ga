@@ -26,7 +26,6 @@ reader of the pack is the one who knows. This verb is only the accounting.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Final
 
 from never4ga.context.structural import (
     VAULT_WIDE_PACK_TYPES,
@@ -34,6 +33,7 @@ from never4ga.context.structural import (
 )
 from never4ga.domain.document import StoredDocument, VaultPath
 from never4ga.domain.identity import ConceptId, SessionId
+from never4ga.domain.scratchpad import BULLET, is_bullet, thoughts
 from never4ga.errors import Never4gaError
 from never4ga.layout import (
     INBOX_RESERVED_NAMES,
@@ -47,8 +47,6 @@ from never4ga.schema import AREA_SCOPE_FIELD
 from never4ga.services.scaffold import INBOX_SCRATCHPAD
 
 __all__ = ["InboxError", "InboxService", "Resolved", "ScratchLine"]
-
-_BULLET: Final = "- "
 
 
 class InboxError(Never4gaError):
@@ -203,11 +201,7 @@ class InboxService:
         text = self._files.read_text(self._scratchpad_path())
         if text is None:
             return ()
-        return tuple(
-            line.strip()[len(_BULLET) :].strip()
-            for line in text.splitlines()
-            if line.startswith(_BULLET) and line.strip() != _BULLET.strip()
-        )
+        return thoughts(text)
 
     def _write_scratch(self, path: VaultPath, texts: tuple[str, ...]) -> None:
         """Rewrite the file, keeping every line that is not a thought.
@@ -216,10 +210,12 @@ class InboxService:
         is still theirs. Only bullets move.
         """
         original = self._files.read_text(path) or INBOX_SCRATCHPAD
-        kept = [line for line in original.splitlines() if not line.startswith(_BULLET)]
+        # Every bullet goes, indented or not, empty or not: the thoughts are
+        # written back below, and a bullet left behind would be read as one.
+        kept = [line for line in original.splitlines() if not is_bullet(line)]
         while kept and not kept[-1].strip():
             kept.pop()
-        bullets = [f"{_BULLET}{text}" for text in texts]
+        bullets = [f"{BULLET}{text}" for text in texts]
         body = "\n".join([*kept, "", *bullets]) if bullets else "\n".join(kept)
         self._files.write_text(path, body.rstrip("\n") + "\n")
 

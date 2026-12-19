@@ -26,6 +26,7 @@ from never4ga.domain.context import ContextDepth, ContextRequest
 from never4ga.domain.document import VaultPath
 from never4ga.domain.provenance import AcquisitionReason, ReasonCode
 from never4ga.domain.scope import ResolvedScope
+from never4ga.domain.scratchpad import thoughts
 from never4ga.domain.signals import ContextSignal, clip_end, clip_start
 from never4ga.layout import (
     INBOX_RESERVED_NAMES,
@@ -45,10 +46,6 @@ INBOX_LISTED_LIMIT: Final = 10
 #: The same bound for the scratchpad's lines. A line is one sentence where a
 #: capture is a paragraph, so more of them fit in the same budget.
 SCRATCH_LISTED_LIMIT: Final = 20
-
-#: A bullet on the scratchpad. Every top-level one is a thought; the scaffolded
-#: prose deliberately has none, so nothing has to be fenced off.
-_BULLET: Final = "- "
 
 
 class InboxSignalProvider:
@@ -141,8 +138,6 @@ class InboxSignalProvider:
         )
         if text is None:
             return []
-        return [
-            line.strip()[len(_BULLET) :].strip()
-            for line in text.splitlines()
-            if line.startswith(_BULLET) and line.strip() != _BULLET.strip()
-        ]
+        # The same rule `scratch list` reads, from `domain/scratchpad.py`, so
+        # the pack and the listing cannot disagree about what is a thought.
+        return list(thoughts(text))
