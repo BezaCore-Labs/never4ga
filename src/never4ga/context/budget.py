@@ -281,7 +281,9 @@ def apply_budget(
         body = admitted[position].body
         if body is None:
             continue
-        if len(body) > room:
+        # Larger than the budget itself, not than the room the index left: a
+        # body crowded out by a long index needs nothing done to the document.
+        if len(body) > budget.max_characters:
             refused[position] = ReferenceReason.LARGER_THAN_BUDGET
         elif full_documents >= budget.full_document_limit:
             refused[position] = ReferenceReason.DOCUMENT_LIMIT

@@ -34,6 +34,7 @@ from never4ga.schema import FINISHED_WORKSPACE_LIFECYCLES
 
 __all__ = [
     "DEEP_REACH",
+    "STARTUP_ACCEPTED_DECISIONS",
     "STARTUP_REACH",
     "VAULT_WIDE_PACK_TYPES",
     "WORKSPACE_SCOPED_PACK_TYPES",
@@ -125,10 +126,18 @@ class Reach:
     """
 
     parent_sections: bool = False
+    #: How many accepted decisions are listed, newest first; ``None`` lists
+    #: every one. Those past it are left out and counted (core/07 section 10).
+    accepted_decisions: int | None = None
 
+
+#: How many accepted decisions a startup pack lists (core/07 section 10). The
+#: newest rulings are the ones current work runs into; the rest are counted and
+#: found by search, so the index every session reads stays short.
+STARTUP_ACCEPTED_DECISIONS: Final = 10
 
 #: Startup: this workspace's own state, and the parent chain by name.
-STARTUP_REACH: Final = Reach()
+STARTUP_REACH: Final = Reach(accepted_decisions=STARTUP_ACCEPTED_DECISIONS)
 
 #: Deep: the lineage's state as well (core/04 section 18, "larger parent context").
 DEEP_REACH: Final = Reach(parent_sections=True)
@@ -434,14 +443,12 @@ class StructuralContext:
         reference and the reader still learns it exists. Capping accepted
         decisions would withhold whichever ones sort last, which tends to be
         the newest and most relevant.
+
+        A reach that lists only the newest accepted decisions leaves the rest
+        out of the pack altogether rather than demoting them into the cap, where
+        they would outrank a proposal; :meth:`unlisted_decisions` counts them.
         """
-        records = [
-            record
-            for record in self._metadata_index.query(
-                MetadataQuery(types=("decision",), workspace_ids=self._sectioned_workspaces(scope))
-            )
-            if not is_detached(record)
-        ]
+        records = self._listed_decisions(scope)
         # The rank is the position in *this* order, not the lifecycle rank
         # alone. `apply_budget` sorts by priority and breaks ties on identity,
         # so a band where every accepted decision shares one priority is a band
@@ -467,8 +474,37 @@ class StructuralContext:
                 ),
                 binding=record.lifecycle == _ACCEPTED,
             )
-            for rank, record in enumerate(_by_authority_then_recency(records))
+            for rank, record in enumerate(records)
         ]
+
+    def unlisted_decisions(self, scope: ResolvedScope) -> int:
+        """How many accepted decisions this reach leaves out of the pack."""
+        limit = self._reach.accepted_decisions
+        if limit is None:
+            return 0
+        accepted = sum(
+            1 for record in self._decision_records(scope) if record.lifecycle == _ACCEPTED
+        )
+        return max(0, accepted - limit)
+
+    def _decision_records(self, scope: ResolvedScope) -> list[MetadataRecord]:
+        return [
+            record
+            for record in self._metadata_index.query(
+                MetadataQuery(types=("decision",), workspace_ids=self._sectioned_workspaces(scope))
+            )
+            if not is_detached(record)
+        ]
+
+    def _listed_decisions(self, scope: ResolvedScope) -> list[MetadataRecord]:
+        """Ranked by authority, then recency, without the accepted ones past the limit."""
+        ranked = _by_authority_then_recency(self._decision_records(scope))
+        limit = self._reach.accepted_decisions
+        if limit is None:
+            return ranked
+        accepted = [record for record in ranked if record.lifecycle == _ACCEPTED]
+        unlisted = {id(record) for record in accepted[limit:]}
+        return [record for record in ranked if id(record) not in unlisted]
 
     def _goal_items(self, scope: ResolvedScope) -> list[ContextItem]:
         """What this workspace is trying to achieve, while it is still open.

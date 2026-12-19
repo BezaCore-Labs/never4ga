@@ -34,7 +34,9 @@ from never4ga.domain.context import (
     ContextPack,
     ContextRequest,
 )
+from never4ga.domain.provenance import AcquisitionReason, ReasonCode
 from never4ga.domain.scope import ResolvedScope
+from never4ga.domain.signals import ContextSignal
 from never4ga.ports.context_signal_provider import ContextSignalProvider
 from never4ga.ports.document_store import DocumentStore
 from never4ga.ports.graph_index import GraphIndex
@@ -95,6 +97,7 @@ class StartupContextAssembler:
             )
         scope = self._resolver.resolve(request.scope)
         signals, degraded = collect_signals(self._signal_providers, request, scope)
+        signals = (*signals, *self._unlisted_decisions(scope))
         items, usage = apply_budget(self._items(request, scope), request.budget)
         return ContextPack(
             scope=scope,
@@ -104,6 +107,26 @@ class StartupContextAssembler:
             degraded_providers=degraded,
             client=request.client,
             task_given=request.task_given,
+        )
+
+    def _unlisted_decisions(self, scope: ResolvedScope) -> tuple[ContextSignal, ...]:
+        """The accepted decisions startup does not list, as a count (core/07 section 10).
+
+        Read from the same metadata the listed ones came from, so the count
+        cannot disagree with the list; nothing to say when every one is listed.
+        """
+        count = self._structural.unlisted_decisions(scope)
+        if not count:
+            return ()
+        return (
+            ContextSignal(
+                provider_id="structural",
+                kind="decisions.unlisted",
+                value=count,
+                reason=AcquisitionReason.of(
+                    ReasonCode.METADATA_FILTER, detail="accepted decisions past the listed newest"
+                ),
+            ),
         )
 
     def _items(self, request: ContextRequest, scope: ResolvedScope) -> list[ContextItem]:

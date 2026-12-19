@@ -320,3 +320,82 @@ class TestPerCategoryCaps:
         # Both decisions that are not in force; the accepted one is binding and
         # is admitted rather than dropped.
         assert assembled.usage.dropped_items >= 2
+
+
+def many_accepted(count: int) -> InMemoryMetadataIndex:
+    """A workspace with ``count`` accepted decisions, one a day, newest last made."""
+    index = InMemoryMetadataIndex()
+    index.upsert(record(PARENT, "workspace", "BezaCore-Labs", workspace_id=None))
+    index.upsert(record(WORKSPACE, "workspace", "Never4gA", workspace_id=PARENT))
+    for day in range(1, count + 1):
+        index.upsert(
+            record(
+                ConceptId.new(),
+                "decision",
+                f"ruling-{day:02d}",
+                lifecycle="accepted",
+                created_at=f"2026-03-{day:02d}T00:00:00Z",
+            )
+        )
+    index.upsert(record(PROPOSED, "decision", "maybe-neo4j", lifecycle="proposed"))
+    return index
+
+
+def unlisted(assembled: ContextPack) -> list[object]:
+    return [signal.value for signal in assembled.signals if signal.kind == "decisions.unlisted"]
+
+
+class TestOnlyTheNewestAcceptedDecisionsAreListed:
+    """core/07 section 10: startup lists the newest accepted decisions and counts the rest."""
+
+    def test_startup_lists_the_ten_newest(self, registry: WorkspaceRegistry) -> None:
+        assembler = StartupContextAssembler(
+            resolver=MechanicalScopeResolver(registry), metadata_index=many_accepted(14)
+        )
+        listed = [
+            title
+            for title in titles(pack(assembler), PackCategory.DECISION)
+            if title.startswith("ruling-")
+        ]
+        assert listed == [f"ruling-{day:02d}" for day in range(14, 4, -1)]
+
+    def test_the_rest_are_counted(self, registry: WorkspaceRegistry) -> None:
+        assembler = StartupContextAssembler(
+            resolver=MechanicalScopeResolver(registry), metadata_index=many_accepted(14)
+        )
+        assert unlisted(pack(assembler)) == [4]
+
+    def test_the_count_is_mechanical(self, registry: WorkspaceRegistry) -> None:
+        assembler = StartupContextAssembler(
+            resolver=MechanicalScopeResolver(registry), metadata_index=many_accepted(14)
+        )
+        (signal,) = [
+            signal for signal in pack(assembler).signals if signal.kind == "decisions.unlisted"
+        ]
+        assert signal.reason.is_mechanical
+
+    def test_ten_or_fewer_need_no_count(self, registry: WorkspaceRegistry) -> None:
+        assembler = StartupContextAssembler(
+            resolver=MechanicalScopeResolver(registry), metadata_index=many_accepted(10)
+        )
+        assembled = pack(assembler)
+        assert len([t for t in titles(assembled, PackCategory.DECISION) if t.startswith("r")]) == 10
+        assert unlisted(assembled) == []
+
+    def test_an_unlisted_ruling_does_not_take_a_slot_from_one_not_in_force(
+        self, registry: WorkspaceRegistry
+    ) -> None:
+        # The decisions past the ten are left out, not demoted into the
+        # category cap, where they would outrank a proposal and stretch the ten.
+        assembler = StartupContextAssembler(
+            resolver=MechanicalScopeResolver(registry), metadata_index=many_accepted(14)
+        )
+        assert "maybe-neo4j" in titles(pack(assembler), PackCategory.DECISION)
+
+    def test_deep_still_lists_every_accepted_decision(self, registry: WorkspaceRegistry) -> None:
+        from never4ga.context.structural import DEEP_REACH, StructuralContext
+
+        scope = MechanicalScopeResolver(registry).resolve(ScopeRequest(cwd=REPO / "src"))
+        items = StructuralContext(many_accepted(14), reach=DEEP_REACH).items(scope)
+        accepted = [item for item in items if item.title.startswith("ruling-")]
+        assert len(accepted) == 14
