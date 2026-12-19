@@ -132,9 +132,9 @@ def deep_budget(
 TRANSPORT_LIMIT: Final = 24_000
 
 #: Where a workspace's required reading stops being a trade worth making
-#: unexamined: about 50k tokens, low enough that the warning comes with room to
+#: unexamined: about 37k tokens, low enough that the warning comes with room to
 #: act (core/07 section 10). Reported, never enforced by cutting.
-REQUIRED_READING_CEILING: Final = 200_000
+REQUIRED_READING_CEILING: Final = 150_000
 
 #: What one index line costs beyond its title: category, reason, and a
 #: reference's id and reason. An empirical average, rounded up;

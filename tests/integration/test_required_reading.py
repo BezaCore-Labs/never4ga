@@ -469,3 +469,17 @@ class TestGeneratedViewsAreNotReading:
         first, last = page["skip_lines"]
         lines = (vault / page["path"]).read_text(encoding="utf-8").splitlines()
         assert (lines[first - 1], lines[last - 1]) == (VIEWS_BEGIN, VIEWS_END)
+
+
+def test_the_ceiling_is_the_one_the_specification_states() -> None:
+    # core/07 section 10 names the ceiling in characters. One figure with two
+    # homes drifts, so the exported specification is read rather than retyped.
+    import re
+
+    spec = (
+        Path(__file__).parents[2] / "docs/specs/core/07-context-acquisition-and-mechanical-tools.md"
+    )
+    (stated,) = re.findall(
+        r"required-reading total against a ceiling of ([\d,]+) characters", spec.read_text()
+    )
+    assert int(stated.replace(",", "")) == REQUIRED_READING_CEILING
