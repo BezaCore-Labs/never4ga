@@ -264,7 +264,15 @@ class WorkManagementSignalProvider:
         live: bool,
         current: WorkItem | None = None,
     ) -> tuple[ContextSignal, ...]:
-        listed = sorted(items, key=_changed_at, reverse=True)[: _limit(request.depth)]
+        # The list is what can be worked on, so it holds open items only; the
+        # counts below still cover every item read (core/07 Stage F). An item
+        # whose tracker cannot say whether it is closed is listed: a closed item
+        # shown costs a line, an open one hidden costs the work.
+        listed = sorted(
+            (item for item in items if item.extra.get("status_closed") is not True),
+            key=_changed_at,
+            reverse=True,
+        )[: _limit(request.depth)]
         by_status: dict[str, int] = {}
         for item in items:
             by_status[item.status or "unknown"] = by_status.get(item.status or "unknown", 0) + 1

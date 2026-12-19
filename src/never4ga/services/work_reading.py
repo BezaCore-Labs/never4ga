@@ -321,6 +321,7 @@ def _item(item: WorkItem, *, listed: bool = False) -> dict[str, Any]:
         "description_excerpt": extra.get("description_excerpt"),
         "type": extra.get("type"),
         "status": item.status,
+        "status_closed": extra.get("status_closed"),
         "priority": item.priority,
         "assignee": item.assignee,
         "responsible": extra.get("responsible"),

@@ -381,3 +381,70 @@ class TestBounds:
         built = provider(httpx.MockTransport(handle))
         built.search_work_items(WorkItemQuery(assignees=("Ada Example",), limit=1))
         assert pages and max(pages) <= 100
+
+
+def _transport_with_status(identifier: str, status: int) -> httpx.MockTransport:
+    """The captured instance, with one work package moved to another status."""
+    inner = fixture_transport()
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        response = inner.handle_request(request)
+        if response.status_code != 200:
+            return response
+        payload = json.loads(response.content)
+        if not isinstance(payload, dict):
+            return response
+        for element in payload.get("_embedded", {}).get("elements", []):
+            if str(element.get("id")) == identifier:
+                element["_links"]["status"] = {
+                    "href": f"/api/v3/statuses/{status}",
+                    "title": "Closed",
+                }
+        return httpx.Response(200, json=payload)
+
+    return httpx.MockTransport(handle)
+
+
+class TestWhetherAStatusIsClosed:
+    """details/openproject-adapter.md section 8: `status_closed`, from the instance."""
+
+    def test_a_searched_item_says_its_status_is_open(self) -> None:
+        items = provider(fixture_transport()).search_work_items(WorkItemQuery())
+        assert {item.extra["status_closed"] for item in items} == {False}
+
+    def test_a_searched_item_in_a_closed_status_says_so(self) -> None:
+        items = provider(_transport_with_status("839", 12)).search_work_items(WorkItemQuery())
+        closed = {item.ref.value for item in items if item.extra["status_closed"]}
+        assert closed == {"839"}
+
+    def test_one_item_read_says_whether_its_status_is_closed(self) -> None:
+        item = provider(fixture_transport()).get_work_item(
+            ExternalId(provider="openproject", value="838")
+        )
+        assert item is not None
+        assert item.extra["status_closed"] is False
+
+    def test_the_statuses_are_read_once_per_provider(self) -> None:
+        inner = fixture_transport()
+        asked: list[str] = []
+
+        def handle(request: httpx.Request) -> httpx.Response:
+            asked.append(urlparse(str(request.url)).path)
+            return inner.handle_request(request)
+
+        built = provider(httpx.MockTransport(handle))
+        built.search_work_items(WorkItemQuery())
+        built.search_work_items(WorkItemQuery())
+        assert asked.count("/api/v3/statuses") == 1
+
+    def test_unreadable_statuses_leave_it_unknown_rather_than_failing_the_read(self) -> None:
+        inner = fixture_transport()
+
+        def handle(request: httpx.Request) -> httpx.Response:
+            if urlparse(str(request.url)).path == "/api/v3/statuses":
+                return httpx.Response(503)
+            return inner.handle_request(request)
+
+        items = provider(httpx.MockTransport(handle)).search_work_items(WorkItemQuery())
+        assert len(items) == 8
+        assert all("status_closed" not in item.extra for item in items)

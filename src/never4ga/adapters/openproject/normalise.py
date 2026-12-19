@@ -52,8 +52,13 @@ def work_item(
     base_url: str,
     provider_version: str | None = None,
     relations: Sequence[Mapping[str, Any]] = (),
+    closed_status_ids: frozenset[str] | None = None,
 ) -> WorkItem:
-    """One work package as a normalised :class:`WorkItem`."""
+    """One work package as a normalised :class:`WorkItem`.
+
+    ``closed_status_ids`` are the ids of the instance's closed statuses, for a
+    payload that names its status by link alone, as a collection's do.
+    """
     links = payload.get("_links", {})
     identifier = str(payload["id"])
     parent = _reference(links, "parent")
@@ -79,6 +84,7 @@ def work_item(
     _set(extra, "lock_version", payload.get("lockVersion"))
     _set(extra, "provider_version", provider_version)
     _set(extra, "parent", parent)
+    _set(extra, "status_closed", _status_closed(payload, links, closed_status_ids))
 
     related, kinds = _relations(identifier, relations)
     if parent is not None:
@@ -136,6 +142,26 @@ def author_href(payload: Mapping[str, Any]) -> str | None:
     """The href of the user who wrote an activity, which names them on request."""
     link = _link(payload.get("_links", {}), "user")
     return None if link is None else str(link["href"])
+
+
+def _status_closed(
+    payload: Mapping[str, Any],
+    links: Mapping[str, Any],
+    closed_status_ids: frozenset[str] | None,
+) -> bool | None:
+    """Whether the item's status is one the instance counts as closed.
+
+    An embedded status says so itself; a linked one is looked up by its id.
+    ``None`` when neither can tell.
+    """
+    embedded = payload.get("_embedded", {}).get("status")
+    if isinstance(embedded, Mapping) and isinstance(embedded.get("isClosed"), bool):
+        return bool(embedded["isClosed"])
+    status = _link(links, "status")
+    href = status.get("href") if status else None
+    if closed_status_ids is None or not href:
+        return None
+    return _from_href(str(href)).value in closed_status_ids
 
 
 def _set(target: dict[str, Any], key: str, value: Any) -> None:

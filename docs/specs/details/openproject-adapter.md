@@ -155,6 +155,7 @@ description
 description_excerpt
 type
 status
+status_closed
 priority
 assignee
 responsible
@@ -175,6 +176,8 @@ extensions
 Unavailable fields are null/omitted.
 
 **Amended 2026-08-31, work package 941.** `description` was added beside `description_excerpt`, which had been the only one. The excerpt is capped at 240 characters and is what a *list* carries: a search of fifty items must not pull fifty full descriptions across the wire to render one line each. `work get` fetches one item deliberately, and truncating there defeats the verb — reading 941 itself, the ticket that filed this, needed the cap raised by hand and a cache row deleted. So `get` carries the whole description and `search` carries the excerpt, from one normalized item that holds both.
+
+**Amended 2026-12-19.** `status_closed` says whether the item's status is one the instance counts as closed (`isClosed` on the status). A work package read by id embeds its status and says so itself; one in a collection names its status by link only, so the adapter reads the statuses collection once and looks the link up. When the statuses cannot be read, `status_closed` is omitted rather than failing the read: the item is unknown, not open.
 
 ---
 

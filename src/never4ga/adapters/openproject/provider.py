@@ -128,6 +128,8 @@ class OpenProjectProvider:
         self._unmeasured_because: ProviderUnavailableError | None = None
         self._statuses: dict[str, str] | None = None
         self._status_names: tuple[str, ...] = ()
+        #: The ids of the statuses the instance counts as closed.
+        self._closed_status_ids: frozenset[str] = frozenset()
         self._version: str | None = None
         self._asked_for_version = False
         #: A user's name by the href an activity links to, ``None`` once a
@@ -225,7 +227,11 @@ class OpenProjectProvider:
         payload = self._api.get_optional(f"{API_ROOT}/work_packages/{ref.value}")
         if payload is None:
             return None
-        return self._normalise(payload, relations=self._relations_for(ref.value))
+        return self._normalise(
+            payload,
+            relations=self._relations_for(ref.value),
+            closed_status_ids=self._closed_statuses(),
+        )
 
     def search_work_items(self, query: WorkItemQuery) -> Sequence[WorkItem]:
         """Work packages matching a provider-neutral query.
@@ -256,7 +262,8 @@ class OpenProjectProvider:
         )
         # Relations are not read here: one request per result would turn a
         # bounded search into an unbounded one. `get_work_item` reads them.
-        found = [self._normalise(element) for element in elements]
+        closed = self._closed_statuses()
+        found = [self._normalise(element, closed_status_ids=closed) for element in elements]
         if query.assignees:
             # Filtered here rather than by the API: see `work_package_filters`.
             wanted = {name.casefold() for name in query.assignees}
@@ -329,7 +336,11 @@ class OpenProjectProvider:
         return f"{API_ROOT}/work_packages"
 
     def _normalise(
-        self, payload: Mapping[str, Any], relations: Sequence[Mapping[str, Any]] = ()
+        self,
+        payload: Mapping[str, Any],
+        relations: Sequence[Mapping[str, Any]] = (),
+        *,
+        closed_status_ids: frozenset[str] | None = None,
     ) -> WorkItem:
         return work_item(
             payload=payload,
@@ -338,6 +349,7 @@ class OpenProjectProvider:
             base_url=self._api.base_url,
             provider_version=self._provider_version(),
             relations=relations,
+            closed_status_ids=closed_status_ids,
         )
 
     def _provider_version(self) -> str | None:
@@ -398,6 +410,19 @@ class OpenProjectProvider:
         """
         if not names:
             return ()
+        statuses = self._load_statuses()
+        unknown = tuple(name for name in names if name.casefold() not in statuses)
+        if unknown:
+            # Neither a dropped filter nor an empty result. A dropped filter
+            # answers a narrow question with every ticket there is; an empty
+            # result makes a typo indistinguishable from an empty backlog --
+            # `--status open` on an instance whose statuses are New, Closed and
+            # Rejected, say.
+            raise UnknownWorkItemStatusError(unknown, self._status_names)
+        return tuple(statuses[name.casefold()] for name in names)
+
+    def _load_statuses(self) -> dict[str, str]:
+        """The instance's statuses, by casefolded name, read once per provider."""
         if self._statuses is None:
             elements = [dict(element) for element in self._api.collection(f"{API_ROOT}/statuses")]
             self._statuses = {
@@ -406,15 +431,25 @@ class OpenProjectProvider:
             # Kept as the instance spells them, so a refusal can name them back
             # to the person who mistyped one.
             self._status_names = tuple(sorted(str(element["name"]) for element in elements))
-        unknown = tuple(name for name in names if name.casefold() not in self._statuses)
-        if unknown:
-            # Neither a dropped filter nor an empty result. A dropped filter
-            # answers a narrow question with every ticket there is; an empty
-            # result makes a typo indistinguishable from an empty backlog --
-            # `--status open` on an instance whose statuses are New, Closed and
-            # Rejected, say.
-            raise UnknownWorkItemStatusError(unknown, self._status_names)
-        return tuple(self._statuses[name.casefold()] for name in names)
+            self._closed_status_ids = frozenset(
+                str(element["id"]) for element in elements if element.get("isClosed") is True
+            )
+        return self._statuses
+
+    def _closed_statuses(self) -> frozenset[str] | None:
+        """Which status ids are closed, or ``None`` when the instance would not say.
+
+        A work package in a collection names its status by link only; whether
+        that status is closed is a property of the status, read from the
+        statuses collection (details/openproject-adapter.md section 8). Not
+        knowing leaves `status_closed` unset rather than failing a read that
+        has everything else it needs.
+        """
+        try:
+            self._load_statuses()
+        except ProviderUnavailableError:
+            return None
+        return self._closed_status_ids
 
     def _discover_capabilities(self) -> tuple[frozenset[WorkManagementCapability], bool]:
         """What was found, and whether the finding is settled enough to keep.
