@@ -189,3 +189,14 @@ class TestTheScratchpadReachesTheSession:
         assert listed[0].startswith("garden: move the tomato seedlings")
         assert listed[0].endswith("…")
         assert listed[1] == "water the plants"
+
+    def test_an_indented_bullet_is_seen(self, files: InMemoryVaultFileStore) -> None:
+        # The startup pack and `scratch list` must agree on what is a thought,
+        # or a session is told the scratchpad is empty while it is not.
+        files.write_text(
+            VaultPath.parse("00_Inbox/scratchpad.md"),
+            "# Scratchpad\n\n - one space in\n\t- a tab in\n",
+        )
+        signals = {s.kind: s.value for s in InboxSignalProvider(files).collect(request(), scope())}
+        assert signals["inbox.scratch"] == 2
+        assert signals["inbox.scratch_items"] == ["one space in", "a tab in"]
