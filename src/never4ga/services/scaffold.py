@@ -20,6 +20,7 @@ from never4ga.services.startup_command import DOCUMENTED_STARTUP_COMMAND
 
 __all__ = [
     "AREA_INDEX",
+    "AREA_WORKSPACE_CARDS",
     "BASES",
     "DOMAIN_REGISTRY_BODY",
     "HOME_BODY",
@@ -210,6 +211,40 @@ def workspace_body(title: str) -> str:
     ``template_body("workspace", title)`` and can never drift from the template.
     """
     return template_body("workspace", title)
+
+
+#: The cards a life area's page shows of the workspaces under it, grouped by
+#: lifecycle, with each workspace's `cover` as its image.
+AREA_WORKSPACE_CARDS: Final = """```base
+filters:
+  and:
+    - note.type == "workspace"
+    - note.parent == this.id
+formulas:
+  doc: file.asLink(if(note.title, note.title, file.name.replace("-", " ").title()))
+properties:
+  formula.doc:
+    displayName: Workspace
+  note.lifecycle:
+    displayName: Status
+views:
+  - type: cards
+    name: By status
+    groupBy:
+      property: note.lifecycle
+      direction: ASC
+    order:
+      - formula.doc
+      - note.description
+    sort:
+      - property: note.title
+        direction: ASC
+    image: note.cover
+    imageAspectRatio: 0.5
+    imageFit: contain
+    cardSize: 200
+```
+"""
 
 
 @dataclass(frozen=True, slots=True)
@@ -605,6 +640,10 @@ _SHAPES: Final[dict[str, _Shape]] = {
             ("Start here", "The few links a newcomer should follow first, in order."),
             ("Related maps", "The maps beside this one, and what each covers that this does not."),
         ),
+        template_note=(
+            "A map that names `domains` gets a generated section per tag its notes "
+            "carry, placed before Related maps and kept current by `never4ga map refresh`."
+        ),
     ),
     # core/02 section 21.23. Headings rather than fields: `20_Life/Relationships/` is "a
     # lightweight personal record -- not a CRM", so the shape asks who somebody
@@ -623,6 +662,10 @@ _SHAPES: Final[dict[str, _Shape]] = {
             "in a life area, and never carries `workspace`."
         ),
     ),
+    # The Workspaces cards are a fixed embed rather than a managed block: the
+    # Base finds the area's workspaces through `parent == this.id`, so it
+    # never needs re-rendering as workspaces arrive. A template renders the
+    # heading and its prompt without the Base (core/01 section 5).
     "life_area": _Shape(
         (
             (
@@ -633,7 +676,13 @@ _SHAPES: Final[dict[str, _Shape]] = {
                 "Current State",
                 "Where things stand, in a paragraph that is rewritten rather than appended to.",
             ),
+            (
+                "Workspaces",
+                "Every workspace in this area, grouped by where it stands. A new workspace "
+                "appears here as soon as it names this area as its parent.",
+            ),
         ),
+        embeds={"Workspaces": AREA_WORKSPACE_CARDS},
     ),
     # details/obsidian-experience.md section 5: workspace.md is both manifest
     # and dashboard, and Bases may be embedded for live vault-derived sections.

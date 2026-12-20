@@ -148,6 +148,7 @@ from never4ga.services.authoring import OWNER_ACTOR, format_timestamp, utc_now
 from never4ga.services.connections import ConnectionRegistry, secret_ref_for
 from never4ga.services.dashboard import refresh as dashboard_refresh
 from never4ga.services.inbox import InboxError, InboxService
+from never4ga.services.knowledge_maps import refresh as map_sections_refresh
 from never4ga.services.maintenance import MaintenanceLedger
 from never4ga.services.mcp_registration import McpRegistrationService
 from never4ga.services.navigation import refresh as navigation_refresh
@@ -1293,6 +1294,9 @@ def _perform(context: _Context, indexes: _Indexes, plan: RepairPlan) -> list[str
         elif action is Action.REGENERATE_VIEWS:
             count = dashboard_refresh(context.files, list(context.documents.iter_documents()))
             done.append(f"regenerated the views on {count} workspace dashboard(s)")
+        elif action is Action.REGENERATE_MAP_SECTIONS:
+            count = map_sections_refresh(context.files, list(context.documents.iter_documents()))
+            done.append(f"regenerated the tag sections on {count} knowledge map(s)")
         elif action is Action.RESTORE_STRUCTURE:
             result = VaultInitializer(context.files, context.documents).initialize()
             done.append(f"restored {len(result.created)} missing item(s)")
@@ -2231,8 +2235,29 @@ def _workspace_named(context: _Context, named: str) -> ConceptId:
 
 def _map_create(context: _Context, arguments: argparse.Namespace) -> int:
     service = _content_service(context, arguments)
-    created = service.create_map(arguments.title, description=arguments.description)
+    created = service.create_map(
+        arguments.title,
+        description=arguments.description,
+        domains=arguments.domain or None,
+    )
     return _report_created(context, created, "map")
+
+
+def _map_refresh(context: _Context, arguments: argparse.Namespace) -> int:
+    """Rewrite the tag sections of every knowledge Map whose notes have changed.
+
+    Runs in process, as `repair` does, because it writes the vault. A Map that
+    names no domain is hand-kept and is left alone.
+    """
+    count = map_sections_refresh(context.files, list(context.documents.iter_documents()))
+    payload = {"vault": str(context.root), "maps_written": count}
+    summary = (
+        f"regenerated the tag sections on {count} knowledge map(s)"
+        if count
+        else "every knowledge map's tag sections are current"
+    )
+    context.reporter.emit(payload, summary)
+    return EXIT_OK
 
 
 def _walkthrough_start(context: _Context, arguments: argparse.Namespace) -> int:
@@ -4639,8 +4664,19 @@ def _add_creation_commands(commands: Any) -> None:
     create_map = map_actions.add_parser("create", help="create a map")
     create_map.add_argument("title")
     create_map.add_argument("--description")
+    create_map.add_argument(
+        "--domain",
+        action="append",
+        default=[],
+        help="a domain the map covers; repeatable. A map with a domain gets generated tag sections",
+    )
     _add_producer_session(create_map)
     create_map.set_defaults(handler=_map_create)
+    refresh_maps = map_actions.add_parser(
+        "refresh",
+        help="regenerate the tag sections of every knowledge map that names a domain",
+    )
+    refresh_maps.set_defaults(handler=_map_refresh)
 
     walkthrough = commands.add_parser(
         "walkthrough", help="record how a plan's phases are done, step by step"

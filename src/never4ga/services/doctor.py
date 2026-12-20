@@ -103,6 +103,8 @@ from never4ga.services.connections import ConnectionRegistry
 from never4ga.services.dashboard import missing as views_missing
 from never4ga.services.dashboard import outdated as views_outdated
 from never4ga.services.indexing import IndexHealth
+from never4ga.services.knowledge_maps import missing as map_sections_missing
+from never4ga.services.knowledge_maps import outdated as map_sections_outdated
 from never4ga.services.navigation import missing_indexes as navigation_missing
 from never4ga.services.navigation import outdated as navigation_outdated
 from never4ga.services.repository_pointers import (
@@ -268,6 +270,7 @@ class Doctor:
         findings.extend(self._check_adapters())
         findings.extend(self._check_navigation(concepts))
         findings.extend(self._check_workspace_views(concepts))
+        findings.extend(self._check_map_sections(concepts))
         findings.extend(self._check_configuration())
         findings.extend(self._check_release())
         findings.extend(self._check_connection_health())
@@ -1804,6 +1807,41 @@ class Doctor:
                     Severity.WARNING,
                     None,
                     "run `never4ga repair --apply`",
+                )
+            )
+        return findings
+
+    def _check_map_sections(self, concepts: Sequence[StoredDocument]) -> list[Finding]:
+        """A knowledge Map whose tag sections no longer match its notes.
+
+        The sections are derivable -- one per tag the Map's domains use -- so
+        they live in a managed block, and a block that disagrees with the
+        notes is drift. A tag edited by hand in a note shows here until the
+        next refresh. Maps that name a domain and carry no block yet are one
+        fact, reported once with a count, as with the workspace views.
+        """
+        findings = [
+            Finding(
+                "map_sections_outdated",
+                f"{path} does not list the tags its notes carry",
+                Severity.WARNING,
+                path,
+                "run `never4ga map refresh`",
+            )
+            for path in map_sections_outdated(self._files, concepts)
+        ]
+        missing = map_sections_missing(self._files, concepts)
+        if missing:
+            shown = ", ".join(str(path) for path in missing[:3])
+            more = f", and {len(missing) - 3} more" if len(missing) > 3 else ""
+            findings.append(
+                Finding(
+                    "map_sections_missing",
+                    f"{len(missing)} knowledge maps name a domain and have no generated "
+                    f"tag sections: {shown}{more}",
+                    Severity.WARNING,
+                    None,
+                    "run `never4ga map refresh`",
                 )
             )
         return findings

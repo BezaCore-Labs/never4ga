@@ -1096,7 +1096,7 @@ A top-level workspace omits `parent`.
 
 `repositories` (`core/03` §5.5, plural since it was written) and `work_management` (`core/03` §16) were registered when the milestones that introduced them shipped; they are listed here **as of 2026-08-30**, because this block had said `parent` and nothing else while the registry carried all three.
 
-`cover` names an image the Obsidian card views render for the workspace, and was registered 2026-08-30. Never4gA both writes it and reads it, so a warning on it was a warning nobody could clear — the failure #94 removed for `index_is_stale`. It is registered on `workspace` only.
+`cover` names an image the Obsidian card views render for the workspace, and was registered 2026-08-30. Never4gA both writes it and reads it, so a warning on it was a warning nobody could clear — the failure #94 removed for `index_is_stale`. It is registered on `workspace`, and on `life_area` (§21.3) and `map` (§21.5), whose pages card views show the same way (amended 2026-12-20).
 
 Exact workspace types and lifecycle vocabulary are finalized in Phase D.
 
@@ -1128,6 +1128,8 @@ Recommended authority:
 ```yaml
 authority: authoritative
 ```
+
+**Amended 2026-12-20.** `life-area create` writes a `## Workspaces` section after `## Current State`: a cards Base of the workspaces whose `parent` is the area, grouped by `lifecycle`, with each workspace's `cover` as its image. The Base finds them through `parent == this.id`, so it is written once and never regenerated. The life area template carries the heading and its prompt without the Base (`core/01` §5).
 
 ---
 
@@ -1180,6 +1182,8 @@ authority: informational
 ```
 
 Maps primarily connect concepts through normal Markdown links.
+
+**Amended 2026-12-20.** A map may name the knowledge domains it covers in `domains` (§9.1). A map that does carries a generated block between `<!-- never4ga:views -->` and `<!-- /never4ga:views -->`, under a `## Notes by tag` heading: one section per tag (§9.2) carried in the frontmatter of the knowledge notes in `30_Knowledge/Notes/` that name one of those domains, sorted alphabetically, and an `Untagged` section when some of those notes carry no tag. Each section is an Obsidian Base filtered on `type`, the folder, the domains and `file.hasTag`, so a note appears under every tag it carries; the Untagged section lists the notes carrying none of the tags above it. Two spellings of a tag that differ only in case are one section. Prose outside the markers is preserved byte for byte, and a map without the block gains it before its `## Related maps` heading, or at the end. The block is refreshed by every creating verb, for the domains of what it wrote, and by `init`, `repair --apply` and `never4ga map refresh`; `doctor` reports a map whose block has drifted from its notes (`map_sections_outdated`) and counts the maps that have none (`map_sections_missing`). Generating it makes no model call. A map that names no domain is kept by hand and never written.
 
 ---
 

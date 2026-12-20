@@ -32,7 +32,7 @@ from never4ga.layout import (
 from never4ga.ports.document_store import DocumentStore
 from never4ga.ports.vault_files import VaultFileStore
 from never4ga.schema import DOMAIN_VALUES
-from never4ga.services import dashboard, scaffold
+from never4ga.services import dashboard, knowledge_maps, scaffold
 from never4ga.services.authoring import (
     NEVER4GA_ACTOR,
     Clock,
@@ -243,6 +243,7 @@ class VaultInitializer:
         corpus = list(self._documents.iter_documents())
         navigation_refresh(self._files, corpus)
         dashboard.refresh(self._files, corpus)
+        knowledge_maps.refresh(self._files, corpus)
 
     def _create_directories(self) -> None:
         """The seven roots plus the subdirectories core/01 names.

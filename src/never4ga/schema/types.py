@@ -243,6 +243,8 @@ _SPECS: Final = (
         required_fields=("lifecycle",),
         lifecycle_values=("active", "retired"),
         recommended_authority="authoritative",
+        # The image a card view shows for the area, as for a workspace.
+        extra_fields=("cover",),
     ),
     # 21.4 -- durable reusable knowledge.
     TypeSpec(
@@ -255,6 +257,8 @@ _SPECS: Final = (
         name="map",
         locations=(_directory(VaultRoot.KNOWLEDGE, "Maps"),),
         recommended_authority="informational",
+        # The image a card view shows for the map, as for a workspace.
+        extra_fields=("cover",),
     ),
     # 21.6 was `entity`, retired along with `40_Entities/` (core/02 section
     # 21.6). An entity record was a knowledge note in a second place: a
