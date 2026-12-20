@@ -236,6 +236,16 @@ class TestACourseAssignmentIsItsOwnType:
         assert spec.extra_fields == ("unit", "due", "grade")
 
 
+class TestCardViewsShowACover:
+    """core/02 section 21.2: `cover` names the image a card view shows."""
+
+    @pytest.mark.parametrize("type_name", ["workspace", "life_area", "map"])
+    def test_cover_is_a_registered_field(self, type_name: str) -> None:
+        spec = type_spec(type_name)
+        assert spec is not None
+        assert "cover" in spec.extra_fields
+
+
 class TestDevice:
     """core/02 section 21.28: one physical device a person owns or looks after.
 

@@ -1096,7 +1096,7 @@ A top-level workspace omits `parent`.
 
 `repositories` (`core/03` §5.5, plural since it was written) and `work_management` (`core/03` §16) were registered when the milestones that introduced them shipped; they are listed here **as of 2026-08-30**, because this block had said `parent` and nothing else while the registry carried all three.
 
-`cover` names an image the Obsidian card views render for the workspace, and was registered 2026-08-30. Never4gA both writes it and reads it, so a warning on it was a warning nobody could clear — the failure #94 removed for `index_is_stale`. It is registered on `workspace` only.
+`cover` names an image the Obsidian card views render for the workspace, and was registered 2026-08-30. Never4gA both writes it and reads it, so a warning on it was a warning nobody could clear — the failure #94 removed for `index_is_stale`. It is registered on `workspace`, and on `life_area` (§21.3) and `map` (§21.5), whose pages card views show the same way (amended 2026-12-20).
 
 Exact workspace types and lifecycle vocabulary are finalized in Phase D.
 
