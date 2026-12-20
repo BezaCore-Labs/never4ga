@@ -68,6 +68,7 @@ class Action(Enum):
     RESTORE_STRUCTURE = "restore_structure"
     REGENERATE_NAVIGATION = "regenerate_navigation"
     REGENERATE_VIEWS = "regenerate_views"
+    REGENERATE_MAP_SECTIONS = "regenerate_map_sections"
     REFRESH_LIBRARY = "refresh_library"
     REINDEX = "reindex"
 
@@ -111,6 +112,11 @@ _REPAIRS: Final[dict[str, Action]] = {
     # written before the block existed. The splice appends at the end of the
     # file and owns only what sits between its own markers.
     "workspace_views_missing": Action.REGENERATE_VIEWS,
+    # A knowledge Map's tag sections are the same shape again: derived from
+    # the tags the Map's domains use, delimited so the hand-kept "Start here"
+    # and "Related maps" around them are never touched.
+    "map_sections_outdated": Action.REGENERATE_MAP_SECTIONS,
+    "map_sections_missing": Action.REGENERATE_MAP_SECTIONS,
     # Not a vault write at all: the index is derived and rebuildable, and the
     # finding says the derived copy is behind the canonical one.
     "index_is_stale": Action.REINDEX,
@@ -218,6 +224,9 @@ _DESCRIPTIONS: Final[dict[Action, str]] = {
     ),
     Action.REGENERATE_VIEWS: (
         "regenerate the views on each workspace dashboard (prose around them is left alone)"
+    ),
+    Action.REGENERATE_MAP_SECTIONS: (
+        "regenerate the tag sections on each knowledge Map (prose around them is left alone)"
     ),
     Action.REFRESH_LIBRARY: "refresh the templates this build ships",
     Action.REINDEX: "reindex the vault (derived state only; the vault is not written)",

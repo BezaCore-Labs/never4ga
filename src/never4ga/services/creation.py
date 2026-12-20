@@ -65,7 +65,7 @@ from never4ga.schema import (
     type_spec,
     validate_document,
 )
-from never4ga.services import dashboard, scaffold
+from never4ga.services import dashboard, knowledge_maps, scaffold
 from never4ga.services.authoring import OWNER_ACTOR, Clock, build_concept, utc_now
 from never4ga.services.navigation import lineage_of as navigation_lineage_of
 from never4ga.services.navigation import refresh as navigation_refresh
@@ -484,6 +484,15 @@ class ContentService:
         # Goals view appear, and the lineage already names every workspace
         # this document can have changed.
         dashboard.refresh(self._files, corpus, within=lineage)
+        # A knowledge Map's tag sections are the third: a note that names a
+        # domain can add a tag to that domain's Maps, and a Map that names a
+        # domain gains its sections when it is written. Bounded by the
+        # document's own domains, so a creation touches only those Maps.
+        written = next((each for each in corpus if each.path == document), None)
+        if written is not None and written.frontmatter.get("type") in ("knowledge", "map"):
+            domains = knowledge_maps.domains_of(written)
+            if domains:
+                knowledge_maps.refresh(self._files, corpus, domains=domains)
 
     def _workspace_directory(self, title: str, parent: ConceptId | None) -> VaultPath:
         name = directory_name_for(title)
@@ -586,13 +595,21 @@ class ContentService:
             tags=tags,
         )
 
-    def create_map(self, title: str, *, description: str | None = None) -> Created:
+    def create_map(
+        self,
+        title: str,
+        *,
+        description: str | None = None,
+        domains: list[str] | None = None,
+    ) -> Created:
+        """A Map in `30_Knowledge/Maps/`. One that names ``domains`` gets generated tag sections."""
         return self._create_flat(
             concept_type="map",
             directory=f"{VaultRoot.KNOWLEDGE}/Maps",
             title=title,
             description=description,
             body=scaffold.template_body("map", title),
+            domains=domains,
         )
 
     def _create_flat(

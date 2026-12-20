@@ -1129,6 +1129,8 @@ Recommended authority:
 authority: authoritative
 ```
 
+**Amended 2026-12-20.** `life-area create` writes a `## Workspaces` section after `## Current State`: a cards Base of the workspaces whose `parent` is the area, grouped by `lifecycle`, with each workspace's `cover` as its image. The Base finds them through `parent == this.id`, so it is written once and never regenerated. The life area template carries the heading and its prompt without the Base (`core/01` §5).
+
 ---
 
 ## 21.4 `knowledge`
@@ -1180,6 +1182,8 @@ authority: informational
 ```
 
 Maps primarily connect concepts through normal Markdown links.
+
+**Amended 2026-12-20.** A map may name the knowledge domains it covers in `domains` (§9.1). A map that does carries a generated block between `<!-- never4ga:views -->` and `<!-- /never4ga:views -->`, under a `## Notes by tag` heading: one section per tag (§9.2) carried in the frontmatter of the knowledge notes in `30_Knowledge/Notes/` that name one of those domains, sorted alphabetically, and an `Untagged` section when some of those notes carry no tag. Each section is an Obsidian Base filtered on `type`, the folder, the domains and `file.hasTag`, so a note appears under every tag it carries; the Untagged section lists the notes carrying none of the tags above it. Two spellings of a tag that differ only in case are one section. Prose outside the markers is preserved byte for byte, and a map without the block gains it before its `## Related maps` heading, or at the end. The block is refreshed by every creating verb, for the domains of what it wrote, and by `init`, `repair --apply` and `never4ga map refresh`; `doctor` reports a map whose block has drifted from its notes (`map_sections_outdated`) and counts the maps that have none (`map_sections_missing`). Generating it makes no model call. A map that names no domain is kept by hand and never written.
 
 ---
 
