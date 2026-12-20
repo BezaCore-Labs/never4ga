@@ -1358,9 +1358,9 @@ never4ga inbox list
 
 Read each one, say what it looks like to you, and say where you think it belongs. Then wait for an answer. Do not create a work item, do not create a concept, do not resolve anything, until you have been told to.
 
-**This is not caution, it is the rule**, as it was first put: *the inbox is meant to surface items that need to be filed, not to file them and tell me about it later.* A capture is a thought the vault's owner kept without deciding what it was. Deciding is theirs; surfacing it so they can decide is yours.
+**This is the rule, not caution:** the Inbox surfaces items to be filed; it does not file them and report afterwards. A capture is a thought the vault's owner kept without deciding what it was. Deciding is theirs; surfacing it so they can decide is yours.
 
-**Placement is usually not inferable, and trying harder does not help.** A session filed a capture about ADR retrieval into the wrong project because it read the mechanical cause as the subject. Nothing in the capture said which project it belonged to — it was not a failure to infer well, it was a thing that could not be inferred at all. That is why confirming is not optional and not a matter of confidence.
+**Placement usually cannot be inferred, and trying harder does not help.** A capture rarely says which project it belongs to, and its subject is easily mistaken for its cause. That is why confirming is not optional and not a matter of confidence.
 
 What you may say about an item, once you have read it:
 
@@ -1400,7 +1400,7 @@ never4ga scratch resolve <n> --into <concept-id>
 never4ga scratch resolve <n> --discard --reason "<why>"
 ```
 
-**A line names the project it belongs to.** The owner starts each line with it, as in `website: the contact form times out`. That prefix is the placement, so the scratchpad is the exception to *placement is usually not inferable*: never ask which project a prefixed line belongs to. Resolve the prefix to its workspace, and when you surface the line, say which workspace's tracker it goes to. Ask only when a line has no prefix, or its prefix matches no workspace you can find.
+**A line names the project it belongs to.** The owner starts each line with it, as in `website: the contact form times out`. That prefix is the placement, so the scratchpad is the exception to *placement usually cannot be inferred*: never ask which project a prefixed line belongs to. Resolve the prefix to its workspace, and when you surface the line, say which workspace's tracker it goes to. Ask only when a line has no prefix, or its prefix matches no workspace you can find.
 
 **A line they have you act on leaves as a work item.** A scratch line is almost always a reminder to do something, and the tracker is where the owner looks for what was asked and what was done. So once they tell you to act on one, file it in the tracker of the workspace its prefix names, with `--path` pointing `work create` there, do the work, close the item when the work is finished, and clear the line with `--work`. That is bookkeeping, not a decision: do not hold a finished line back to ask whether to mark it done. Do not resolve it `--into` the walkthrough or log where the work happened to be written up either -- those record how the work went, not that it was asked for. A workspace with no tracker has nowhere for the item to go, so ask where the line belongs.
 
@@ -1429,7 +1429,7 @@ never4ga life-area map <area-id> --folder "$PWD"
 
 `--repo` is for a repository. `--folder` is for a directory that is no repository: one holding several, or documents kept outside Git. A repository inside a mapped folder is still mapped by itself, and is never given the folder's workspace for sitting there.
 """,
-        version="0.19.0",
+        version="0.19.1",
     ),
     "never4ga-context": _skill(
         "never4ga-context",
