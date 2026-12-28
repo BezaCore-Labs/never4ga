@@ -34,6 +34,7 @@ from __future__ import annotations
 
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from typing import Final
 
 from never4ga.domain.document import ForeignNote, StoredDocument, VaultPath
 from never4ga.domain.identity import ConceptId
@@ -49,7 +50,13 @@ from never4ga.indexing.projection import (
     project_foreign,
     record_names,
 )
-from never4ga.layout import RESERVED_INDEX, SYSTEM_MANIFEST, registered_foreign_material
+from never4ga.layout import (
+    INBOX_SCRATCHPAD_NAME,
+    RESERVED_INDEX,
+    SYSTEM_MANIFEST,
+    VaultRoot,
+    registered_foreign_material,
+)
 from never4ga.ports.document_store import (
     DocumentStore,
     FileStatReportingStore,
@@ -67,6 +74,11 @@ __all__ = [
     "IndexService",
     "UnresolvedRelation",
 ]
+
+
+#: The Inbox scratchpad, and the name a bare ``[[scratchpad]]`` writes for it.
+_SCRATCHPAD: Final = VaultPath.parse(f"{VaultRoot.INBOX.value}/{INBOX_SCRATCHPAD_NAME}")
+_SCRATCHPAD_LINK_NAME: Final = INBOX_SCRATCHPAD_NAME.removesuffix(".md")
 
 
 @dataclass(frozen=True, slots=True)
@@ -590,7 +602,11 @@ class IndexService:
                 for path, indexed in concept_paths.items()
                 if path not in present
             },
-            broken_links=tuple(link for link in self._state.links() if link.is_broken),
+            broken_links=tuple(
+                link
+                for link in self._state.links()
+                if link.is_broken and not _addresses_scratchpad(link)
+            ),
             unresolved_relations=self._unresolved_relations(set(recorded)),
             indexed_foreign=len(foreign_paths),
         )
@@ -842,6 +858,21 @@ def _lineage_edges(record: MetadataRecord) -> list[GraphEdge]:
         # raised here would make one typo cost the whole run.
         return []
     return [GraphEdge(source=record.concept_id, target=target, relation_type=PARENT_RELATION)]
+
+
+def _addresses_scratchpad(link: LinkRecord) -> bool:
+    """Whether an unresolved link means the Inbox scratchpad.
+
+    The scratchpad carries no frontmatter, so like ``index.md`` it never becomes
+    a concept and a link to it can never resolve to an identity. Whether the
+    file is there is not lost: `doctor` reports a missing scratchpad itself.
+
+    Asked when the links are read rather than when they are recorded, so an
+    index built earlier answers correctly without being rebuilt.
+    """
+    if link.target_path is not None:
+        return link.target_path == _SCRATCHPAD
+    return (link.target_name or "").casefold() == _SCRATCHPAD_LINK_NAME
 
 
 def _link_records(

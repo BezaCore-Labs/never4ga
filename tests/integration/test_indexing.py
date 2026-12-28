@@ -379,6 +379,47 @@ class TestMaintenanceFindings:
         initialized("index")
         assert initialized("index", "--status", as_json=True).json["broken_links"] != []
 
+    # `init` writes the Inbox scratchpad without frontmatter, so it never becomes
+    # a concept either, and a link to it has no identity to resolve to.
+
+    @pytest.mark.parametrize(
+        "link",
+        [
+            "[jot](../../00_Inbox/scratchpad.md)",
+            "[[00_Inbox/scratchpad]]",
+            "[[scratchpad]]",
+        ],
+    )
+    def test_a_link_to_the_scratchpad_is_not_broken(
+        self, initialized: Run, vault: Path, link: str
+    ) -> None:
+        note(vault, "thing", f"# One\nsee {link}")
+        initialized("index")
+        assert initialized("index", "--status", as_json=True).json["broken_links"] == []
+        assert _broken_link_messages(initialized) == []
+
+    def test_a_missing_scratchpad_is_reported_once_and_as_itself(
+        self, initialized: Run, vault: Path
+    ) -> None:
+        note(vault, "thing", "# One\nsee [jot](../../00_Inbox/scratchpad.md)")
+        (vault / "00_Inbox" / "scratchpad.md").unlink()
+        initialized("index")
+        codes = [
+            finding["code"] for finding in initialized("doctor", as_json=True).json["findings"]
+        ]
+        assert codes.count("inbox_scratchpad_missing") == 1
+        assert "broken_link" not in codes
+
+    def test_a_scratchpad_somewhere_else_is_still_a_missing_concept(
+        self, initialized: Run, vault: Path
+    ) -> None:
+        # The exemption is for the Inbox's own file, not for the name anywhere.
+        note(vault, "thing", "# One\nsee [jot](scratchpad.md)")
+        initialized("index")
+        assert _broken_link_messages(initialized) == [
+            "30_Knowledge/Notes/scratchpad.md does not exist"
+        ]
+
     def test_doctor_reports_a_stale_index(self, initialized: Run, vault: Path) -> None:
         note(vault, "thing", "# One\nbody")
         initialized("index")
